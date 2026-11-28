@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from io import StringIO
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.management import call_command
@@ -66,6 +67,56 @@ class AdquisicionCuponesTests(TestCase):
         self.assertEqual(primera.data['cupon']['uuid'], segunda.data['cupon']['uuid'])
         self.assertEqual(models.CuponUsuario.objects.count(), 1)
         self.assertEqual(models.SaldoPuntos.objects.get().saldo_actual, 50)
+
+    def test_adquisicion_genera_una_notificacion_de_cupon(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.adquirir()
+        self.assertEqual(response.status_code, 201)
+
+        notificacion = models.Notificacion.objects.get()
+        self.assertEqual(notificacion.usuario, self.consumer)
+        self.assertEqual(notificacion.tipo, 'cupon')
+        self.assertIn(self.reward.titulo, notificacion.titulo)
+        self.assertIn(self.business.nombre, notificacion.cuerpo)
+        self.assertIn('billetera', notificacion.cuerpo)
+
+    def test_reintento_idempotente_no_duplica_notificacion(self):
+        clave = uuid4()
+        with self.captureOnCommitCallbacks(execute=True):
+            primera = self.adquirir(clave=clave)
+        with self.captureOnCommitCallbacks(execute=True):
+            segunda = self.adquirir(clave=clave)
+
+        self.assertEqual(primera.status_code, 201)
+        self.assertEqual(segunda.status_code, 200)
+        self.assertEqual(
+            models.Notificacion.objects.filter(
+                usuario=self.consumer, tipo='cupon',
+            ).count(),
+            1,
+        )
+
+    def test_adquisicion_rechazada_no_genera_notificacion(self):
+        caro = crear_recompensa(self.business, costo=500, titulo='Caro')
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.adquirir(reward=caro)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(models.Notificacion.objects.exists())
+
+    def test_fallo_de_notificacion_no_revierte_la_adquisicion(self):
+        with patch(
+            'core.services.notificaciones.models.Notificacion.objects.create',
+            side_effect=RuntimeError('fallo simulado de notificación'),
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.adquirir()
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(models.CuponUsuario.objects.filter(
+            usuario=self.consumer, recompensa=self.reward,
+        ).exists())
+        self.assertFalse(models.Notificacion.objects.exists())
 
     def test_idempotencia_con_otra_recompensa_es_conflicto(self):
         otra = crear_recompensa(self.business, costo=10, titulo='Otra')

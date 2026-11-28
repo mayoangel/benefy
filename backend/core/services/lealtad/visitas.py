@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core import models
+from core.services import notificaciones
 from core.services.lealtad import puntos, tarjetas
 from core.services.lealtad.errores import CuentaInactiva, NegocioInactivo, QRInvalido
 from core.utils.tiempo import ahora_utc, fecha_negocio
@@ -120,6 +121,13 @@ def registrar_visita(*, usuario, qr_uuid, metodo_validacion='qr', ahora=None):
             usuario=usuario, negocio=negocio, ahora=ahora,
         )
         cupones = [r['cupon'] for r in resultados_tarjetas if r['cupon']]
+
+        notificaciones.notificar_visita(
+            usuario=usuario,
+            negocio=negocio,
+            puntos_otorgados=puntos_otorgados,
+            tarjetas=resultados_tarjetas,
+        )
 
         return {
             'visita': visita,

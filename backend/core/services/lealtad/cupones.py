@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 
 from core import models
+from core.services import notificaciones
 from core.services.lealtad import puntos
 from core.services.lealtad.errores import (
     AlianzaVencida,
@@ -152,6 +153,11 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
                 condiciones_beneficio=recompensa.terminos_condiciones,
                 costo_pagado=recompensa.costo_desbloqueo,
                 clave_idempotencia=clave,
+            )
+            notificaciones.notificar_cupon(
+                usuario=usuario,
+                negocio=negocio,
+                cupon=cupon,
             )
             return cupon, True
     except IntegrityError:

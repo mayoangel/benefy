@@ -329,7 +329,10 @@ También puede ejecutarse desde el backend con
 `python manage.py expirar_cupones [--dry-run] [--usuario ID] [--negocio ID]`.
 
 `GET /api/v1/notificaciones/listar/` incluye `cuerpo`, `leida` y `fecha_envio`
-para que la bandeja móvil no dependa de datos locales.
+para que la bandeja móvil no dependa de datos locales. El endpoint solo devuelve
+las notificaciones del usuario autenticado. El backend crea avisos `visita` al
+registrar una visita nueva y `cupon` al emitir un cupón por puntos o por
+recompensa meta; no hay notificaciones push.
 
 ### Resolver QR antes de registrar
 
