@@ -1,6 +1,7 @@
 """Pruebas de contexto temporal, identidad y analítica de Benef AI."""
 
 from datetime import datetime, timedelta, timezone as dt_timezone
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.core.exceptions import PermissionDenied
@@ -392,6 +393,171 @@ class BenefAIAnaliticaTests(TestCase):
         self.assertEqual(datos['puntos']['otorgados'], 40)
         self.assertIsNone(datos['tarjetas']['sellos_otorgados'])
         self.assertIn('no guarda', datos['tarjetas']['nota'])
+
+    def _crear_canje_extra(self, cliente, sucursal):
+        cupon = crear_cupon(
+            cliente, self.business, self.reward, status='canjeado',
+        )
+        return models.Canje.objects.create(
+            cupon=cupon,
+            negocio=self.business,
+            sucursal=sucursal,
+            anulado=False,
+        )
+
+    def test_canjes_atribuyen_sucursal_y_separan_los_sin_sucursal(self):
+        self._crear_canje_extra(self.clients[1], self.branch2)
+        self._crear_canje_extra(self.clients[3], None)
+
+        dueno = consultar(
+            self.owner, self.business, 'canjes',
+            periodo='ultimos_30_dias', ahora=self.now,
+        )
+        self.assertEqual(dueno['total'], 3)
+        self.assertEqual(dueno['validos'], 3)
+        self.assertEqual(
+            {
+                fila['sucursal']: fila['canjes']
+                for fila in dueno['por_sucursal']
+            },
+            {
+                self.branch.nombre: 1,
+                self.branch2.nombre: 1,
+                'Sin sucursal': 1,
+            },
+        )
+
+        seleccionada = consultar(
+            self.owner, self.business, 'canjes',
+            periodo='ultimos_30_dias', sucursal_id=self.branch.pk,
+            ahora=self.now,
+        )
+        self.assertEqual(seleccionada['total'], 1)
+        self.assertEqual(
+            seleccionada['por_sucursal'],
+            [{'sucursal': self.branch.nombre, 'canjes': 1}],
+        )
+
+        for usuario in (self.supervisor, self.employee):
+            datos = consultar(
+                usuario, self.business, 'canjes',
+                periodo='ultimos_30_dias', ahora=self.now,
+            )
+            self.assertEqual(datos['total'], 1)
+            self.assertEqual(
+                datos['por_sucursal'],
+                [{'sucursal': self.branch.nombre, 'canjes': 1}],
+            )
+
+    def test_sucursales_incluyen_sin_sucursal_con_visitas_y_canjes(self):
+        self._crear_canje_extra(self.clients[1], self.branch2)
+        self._crear_canje_extra(self.clients[3], None)
+
+        datos = consultar(
+            self.owner, self.business, 'sucursales',
+            periodo='ultimos_30_dias', ahora=self.now,
+        )
+        filas = {fila['nombre']: fila for fila in datos['sucursales']}
+        self.assertEqual(len(filas), 3)
+        self.assertEqual(filas[self.branch.nombre]['visitas_validas'], 2)
+        self.assertEqual(filas[self.branch.nombre]['canjes'], 1)
+        self.assertEqual(filas[self.branch2.nombre]['visitas_validas'], 2)
+        self.assertEqual(filas[self.branch2.nombre]['canjes'], 1)
+        self.assertNotIn('QR del negocio (sin sucursal)', filas)
+        sin_sucursal = filas['Sin sucursal']
+        self.assertEqual(sin_sucursal['visitas_validas'], 1)
+        self.assertEqual(sin_sucursal['clientes_unicos'], 1)
+        self.assertEqual(sin_sucursal['canjes'], 1)
+        self.assertIsNotNone(sin_sucursal['ultima_actividad'])
+
+        supervisor = consultar(
+            self.supervisor, self.business, 'sucursales',
+            periodo='ultimos_30_dias', ahora=self.now,
+        )
+        self.assertEqual(
+            [fila['nombre'] for fila in supervisor['sucursales']],
+            [self.branch.nombre],
+        )
+
+    def test_sucursales_crean_sin_sucursal_solo_por_canje(self):
+        negocio = crear_negocio('Solo canje sin sucursal')
+        dueno = crear_usuario()
+        models.UsuarioNegocio.objects.create(
+            usuario=dueno, negocio=negocio,
+            sucursal=None, rol_comercio='dueno',
+        )
+        recompensa = crear_recompensa(negocio, titulo='Cupón sin sucursal')
+        cupon = crear_cupon(
+            crear_usuario(), negocio, recompensa, status='canjeado',
+        )
+        models.Canje.objects.create(
+            cupon=cupon, negocio=negocio, sucursal=None, anulado=False,
+        )
+
+        datos = consultar(
+            dueno, negocio, 'sucursales',
+            periodo='ultimos_30_dias', ahora=self.now,
+        )
+        self.assertEqual(len(datos['sucursales']), 1)
+        fila = datos['sucursales'][0]
+        self.assertEqual(fila['nombre'], 'Sin sucursal')
+        self.assertEqual(fila['visitas_validas'], 0)
+        self.assertEqual(fila['clientes_unicos'], 0)
+        self.assertEqual(fila['canjes'], 1)
+        self.assertIsNotNone(fila['ultima_actividad'])
+
+    def test_cupones_vencimiento_efectivo_en_el_limite_y_resumen(self):
+        negocio = crear_negocio('Vencimientos')
+        dueno = crear_usuario()
+        models.UsuarioNegocio.objects.create(
+            usuario=dueno, negocio=negocio,
+            sucursal=None, rol_comercio='dueno',
+        )
+        recompensa = crear_recompensa(negocio, titulo='Vence en el límite')
+        cliente = crear_usuario()
+        crear_cupon(
+            cliente, negocio, recompensa, dias=-2, status='vencido',
+        )
+        pasado = crear_cupon(
+            cliente, negocio, recompensa, status='disponible',
+        )
+        exacto = crear_cupon(
+            cliente, negocio, recompensa, status='disponible',
+        )
+        futuro = crear_cupon(
+            cliente, negocio, recompensa, status='disponible',
+        )
+        ahora = timezone.now()
+        models.CuponUsuario.objects.filter(pk=pasado.pk).update(
+            fecha_expiracion=ahora - timedelta(seconds=1),
+        )
+        models.CuponUsuario.objects.filter(pk=exacto.pk).update(
+            fecha_expiracion=ahora,
+        )
+        models.CuponUsuario.objects.filter(pk=futuro.pk).update(
+            fecha_expiracion=ahora + timedelta(days=2),
+        )
+
+        with patch(
+            'core.services.benef_ai_analitica.timezone.now',
+            return_value=ahora,
+        ):
+            cupones = consultar(
+                dueno, negocio, 'cupones',
+                periodo='ultimos_30_dias', ahora=ahora,
+            )
+            resumen = consultar(
+                dueno, negocio, 'resumen',
+                periodo='ultimos_30_dias', ahora=ahora,
+            )
+
+        self.assertEqual(cupones['emitidos'], 4)
+        self.assertEqual(cupones['vencidos'], 3)
+        self.assertEqual(cupones['disponibles_vigentes'], 1)
+        self.assertEqual(cupones['proximos_a_vencer'], 1)
+        self.assertEqual(resumen['cupones']['emitidos'], 4)
+        self.assertEqual(resumen['cupones']['disponibles'], 1)
+        self.assertEqual(resumen['cupones']['canjeados'], 0)
 
     def test_equipo_respeta_alcance_y_no_expone_correo(self):
         dueno = consultar(self.owner, self.business, 'equipo')

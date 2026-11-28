@@ -6,7 +6,7 @@ numéricos de los planes no se fijan aquí: se leen del contexto del negocio.
 
 from dataclasses import dataclass
 
-VERSION = '2026-11-27'
+VERSION = '2026-11-28'
 
 
 @dataclass(frozen=True)
@@ -25,9 +25,9 @@ TEMAS = {
         (
             'Benefy es una plataforma de lealtad para negocios. Permite registrar '
             'visitas con QR, otorgar puntos, avanzar tarjetas de sellos, emitir '
-            'cupones y validar canjes. El portal de negocios separa la operación '
-            'por negocio y sucursal, y los clientes usan la experiencia móvil para '
-            'consultar su progreso y sus beneficios.'
+            'cupones y canjearlos desde la experiencia del cliente. El portal de '
+            'negocios separa la operación por negocio y sucursal, y los clientes '
+            'usan la experiencia móvil para consultar su progreso y sus beneficios.'
         ),
         relacionados=('visitas', 'puntos', 'tarjetas', 'cupones'),
     ),
@@ -36,12 +36,15 @@ TEMAS = {
         'Visitas y límite diario',
         (
             'El cliente registra una visita escaneando el QR del negocio o de una '
-            'sucursal. Solo se permite una visita válida por cliente y negocio al '
-            'día; el día se calcula con la zona horaria del negocio. Si el cliente '
-            'vuelve a escanear el mismo día, la visita no vuelve a otorgar puntos '
-            'ni sellos. La primera visita válida del día también otorga puntos y '
-            'avanza las tarjetas elegibles. Una visita puede anularse mediante un '
-            'flujo auditado; anularla no revierte automáticamente puntos ni sellos.'
+            'sucursal; el personal no registra visitas ni las valida. Solo se '
+            'permite una visita válida por cliente y negocio al día; el día se '
+            'calcula con la zona horaria del negocio. Si el cliente vuelve a '
+            'escanear el mismo día, la visita no vuelve a otorgar puntos ni sellos '
+            'y no genera otra notificación interna. La primera visita válida del '
+            'día también otorga puntos y avanza las tarjetas elegibles. La visita '
+            'nueva genera una notificación interna en la bandeja del cliente; no '
+            'se envía push. Una visita puede anularse mediante un flujo auditado; '
+            'anularla no revierte automáticamente puntos ni sellos.'
         ),
         pantallas=('Portal > Actividad > Visitas',),
         relacionados=('puntos', 'tarjetas', 'qr'),
@@ -97,11 +100,15 @@ TEMAS = {
             'Un cupón es un beneficio emitido a un cliente. Puede originarse al '
             'adquirir una recompensa con puntos, al completar una tarjeta o por una '
             'emisión administrativa. Conserva el título, las condiciones, el costo y '
-            'la vigencia del momento en que se emitió. Se valida una sola vez y no '
-            'puede reactivarse. Los cupones disponibles pueden vencer si llega su '
-            'fecha de expiración. El propietario no crea cupones manualmente desde '
-            'el portal: se generan al adquirir recompensas o completar tarjetas. '
-            'Benef AI no puede emitir ni canjear cupones.'
+            'la vigencia del momento en que se emitió. El cliente lo canjea una sola '
+            'vez y no puede reactivarse. Un cupón disponible cuya fecha de '
+            'expiración llega o pasa queda vencido y deja de estar disponible. La '
+            'emisión por puntos o por completar una tarjeta genera una notificación '
+            'interna en la bandeja del cliente; los reintentos idempotentes no '
+            'duplican la notificación. No se envían notificaciones push ni avisos '
+            'por canje o vencimiento. El propietario no crea cupones manualmente '
+            'desde el portal: se generan al adquirir recompensas o completar '
+            'tarjetas. Benef AI no puede emitir ni canjear cupones.'
         ),
         pantallas=('Portal > Actividad > Cupones',),
         relacionados=('recompensas', 'canjes', 'tarjetas', 'escritura'),
@@ -110,10 +117,14 @@ TEMAS = {
         'canjes',
         'Canjes',
         (
-            'El canje se inicia desde la experiencia del cliente. El cupón se '
-            'consume al confirmar, no al terminar el contador; el contador usa la '
-            'hora del backend y por defecto dura cinco minutos. Un cupón canjeado no '
-            'puede reactivarse. El negocio puede consultar los canjes y su estado, '
+            'El canje lo inicia el cliente desde la experiencia móvil y el cupón se '
+            'consume en esa misma operación; no hay una confirmación posterior del '
+            'cajero ni del personal. El contador usa la hora del backend y por '
+            'defecto dura cinco minutos, pero el consumo no depende de que termine. '
+            'Un cupón canjeado no puede reactivarse. El propietario consulta los '
+            'canjes del negocio; supervisores y empleados solo consultan los canjes '
+            'de sus sucursales autorizadas. Los canjes sin sucursal no se atribuyen '
+            'a ninguna sucursal. El negocio puede consultar los canjes y su estado, '
             'pero no puede modificar directamente visitas, puntos, cupones ni canjes '
             'desde Benef AI; las correcciones usan anulación o ajuste auditados.'
         ),
@@ -128,8 +139,8 @@ TEMAS = {
             'tiene su propio QR y su actividad se registra por separado, aunque los '
             'puntos, tarjetas y cupones son del negocio completo. También existe un '
             'QR general del negocio. El número de sucursales activas permitido '
-            'depende del plan vigente. Supervisores y empleados solo operan en las '
-            'sucursales autorizadas.'
+            'depende del plan vigente. Supervisores y empleados solo consultan la '
+            'actividad de las sucursales autorizadas.'
         ),
         pantallas=(
             'Portal > Administración > Sucursales',
@@ -158,13 +169,16 @@ TEMAS = {
         'Roles y equipo',
         (
             'El propietario administra el negocio completo, sus sucursales, el '
-            'equipo, las recompensas y el plan. El supervisor consulta y opera la '
-            'actividad de la sucursal asignada. El empleado registra visitas y valida '
-            'canjes dentro de su sucursal. Los roles no dependen del plan. El '
-            'propietario puede invitar integrantes desde el portal y el número de '
-            'supervisores y empleados activos depende del plan. Un integrante puede '
-            'tener membresías laborales en más de un negocio, pero una cuenta solo '
-            'puede ser propietaria de un negocio activo.'
+            'equipo, las recompensas y el plan, y consulta la actividad de todas las '
+            'sucursales. El supervisor consulta la actividad de sus sucursales '
+            'asignadas y el empleado la de sus sucursales autorizadas. El personal '
+            'no registra visitas ni valida canjes: la visita la registra el cliente '
+            'con el QR y el canje lo inicia el cliente desde su experiencia. Los '
+            'roles no dependen del plan. El propietario puede invitar integrantes '
+            'desde el portal y el número de supervisores y empleados activos '
+            'depende del plan. Un integrante puede tener membresías laborales en más '
+            'de un negocio, pero una cuenta solo puede ser propietaria de un negocio '
+            'activo.'
         ),
         pantallas=('Portal > Administración > Equipo',),
         relacionados=('sucursales', 'planes', 'privacidad'),
@@ -235,7 +249,8 @@ TEMAS = {
             'y uno inactivo tiene historial previo pero ninguna visita en el periodo. '
             'Los correos y datos personales no se muestran en las respuestas del '
             'asistente. Supervisores y empleados no reciben rankings nominales de '
-            'clientes; su alcance es la operación de su sucursal.'
+            'clientes; su alcance es consultar la actividad de sus sucursales '
+            'autorizadas.'
         ),
         pantallas=('Portal > Actividad > Clientes',),
         relacionados=('visitas', 'privacidad', 'equipo'),

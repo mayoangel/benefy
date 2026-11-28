@@ -255,7 +255,7 @@ def _resumen(usuario, negocio, alcance, rango, comparar):
             'emitidos': cupones.count(),
             'canjeados': cupones.filter(status='canjeado').count(),
             'disponibles': cupones.filter(
-                status='disponible', fecha_expiracion__gte=timezone.now(),
+                status='disponible', fecha_expiracion__gt=timezone.now(),
             ).count(),
         }
         datos['tarjetas_completadas'] = models.CicloTarjeta.objects.filter(
@@ -724,10 +724,10 @@ def _cupones(usuario, negocio, alcance, rango):
     cupones = _cupones_qs(negocio, rango)
     ahora = timezone.now()
     vencidos = cupones.filter(
-        Q(status='vencido') | Q(status='disponible', fecha_expiracion__lt=ahora),
+        Q(status='vencido') | Q(status='disponible', fecha_expiracion__lte=ahora),
     ).count()
     disponibles = cupones.filter(
-        status='disponible', fecha_expiracion__gte=ahora,
+        status='disponible', fecha_expiracion__gt=ahora,
     ).count()
     canjeados = cupones.filter(status='canjeado').count()
     anulados = cupones.filter(status='anulado').count()
@@ -765,7 +765,7 @@ def _cupones(usuario, negocio, alcance, rango):
         ],
         'proximos_a_vencer': cupones.filter(
             status='disponible',
-            fecha_expiracion__gte=ahora,
+            fecha_expiracion__gt=ahora,
             fecha_expiracion__lte=ahora + timedelta(days=30),
         ).count(),
         'nota': (
@@ -786,7 +786,7 @@ def _canjes(usuario, negocio, alcance, rango, limite):
         ).order_by('-total')[:10]
     ]
     por_sucursal = [
-        {'sucursal': fila['sucursal__nombre'] or 'QR del negocio',
+        {'sucursal': fila['sucursal__nombre'] or 'Sin sucursal',
          'canjes': fila['total']}
         for fila in activos.values('sucursal__nombre').annotate(
             total=Count('id'),
@@ -858,19 +858,35 @@ def _sucursales(usuario, negocio, alcance, rango):
             'ultima_actividad': _iso(ultima, negocio),
         })
     if alcance['es_dueno']:
-        sin_sucursal = _visitas_qs(negocio, rango, None).filter(
+        sin_sucursal_visitas = _visitas_qs(negocio, rango, None).filter(
             es_valida=True, sucursal__isnull=True,
         )
-        if sin_sucursal.exists():
+        sin_sucursal_canjes = _canjes_qs(negocio, rango, None).filter(
+            anulado=False, sucursal__isnull=True,
+        )
+        if sin_sucursal_visitas.exists() or sin_sucursal_canjes.exists():
+            ultimas = [
+                fecha for fecha in (
+                    sin_sucursal_visitas.aggregate(
+                        ultima=Max('fecha'),
+                    )['ultima'],
+                    sin_sucursal_canjes.aggregate(
+                        ultima=Max('fecha'),
+                    )['ultima'],
+                )
+                if fecha is not None
+            ]
             filas.append({
-                'nombre': 'QR del negocio (sin sucursal)',
+                'nombre': 'Sin sucursal',
                 'ciudad': None,
                 'status': True,
-                'visitas_validas': sin_sucursal.count(),
-                'clientes_unicos': sin_sucursal.values('usuario_id').distinct().count(),
-                'canjes': 0,
+                'visitas_validas': sin_sucursal_visitas.count(),
+                'clientes_unicos': sin_sucursal_visitas.values(
+                    'usuario_id',
+                ).distinct().count(),
+                'canjes': sin_sucursal_canjes.count(),
                 'ultima_actividad': _iso(
-                    sin_sucursal.aggregate(ultima=Max('fecha'))['ultima'], negocio,
+                    max(ultimas) if ultimas else None, negocio,
                 ),
             })
     return {

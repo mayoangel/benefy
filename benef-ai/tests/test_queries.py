@@ -7,6 +7,7 @@ from unittest.mock import patch
 import requests
 from fastapi import HTTPException
 
+import knowledge
 import queries
 
 
@@ -131,6 +132,64 @@ class AnaliticaChatTests(unittest.TestCase):
         self.assertEqual(datos["tema"], "cupones")
         self.assertIn("contenido", datos)
         self.assertIn("cupones", queries.temas_conocimiento())
+
+
+class ConocimientoReglasTests(unittest.TestCase):
+    def contenido(self, tema):
+        return " ".join(knowledge.obtener_tema(tema).contenido.split()).lower()
+
+    def test_version_actualizada(self):
+        self.assertEqual(knowledge.VERSION, "2026-11-28")
+
+    def test_no_reaparecen_afirmaciones_prohibidas(self):
+        prohibidas = (
+            "se valida una sola vez",
+            "se consume al confirmar, no al terminar el contador",
+            "el empleado registra visitas y valida canjes",
+            "solo operan en las sucursales",
+            "la operación de su sucursal",
+        )
+        for tema in knowledge.TEMAS.values():
+            texto = " ".join(tema.contenido.split()).lower()
+            for frase in prohibidas:
+                self.assertNotIn(
+                    frase, texto,
+                    f"La afirmación prohibida reaparece en {tema.id}.",
+                )
+
+    def test_general_no_sugiere_validacion_de_canjes_por_personal(self):
+        general = self.contenido("general")
+        self.assertIn("canjearlos desde la experiencia del cliente", general)
+        self.assertNotIn("validar canjes", general)
+
+    def test_visitas_aclara_quien_registra_y_notificacion_interna(self):
+        visitas = self.contenido("visitas")
+        self.assertIn("el personal no registra visitas ni las valida", visitas)
+        self.assertIn("no genera otra notificación interna", visitas)
+        self.assertIn("notificación interna en la bandeja del cliente", visitas)
+        self.assertIn("no se envía push", visitas)
+
+    def test_canje_lo_inicia_el_cliente_y_el_personal_solo_consulta(self):
+        canjes = self.contenido("canjes")
+        self.assertIn("lo inicia el cliente", canjes)
+        self.assertIn("se consume en esa misma operación", canjes)
+        self.assertIn("no hay una confirmación posterior", canjes)
+        self.assertIn("solo consultan los canjes", canjes)
+        self.assertIn("sin sucursal no se atribuyen a ninguna sucursal", canjes)
+
+    def test_cupones_canje_unico_vencimiento_efectivo_y_notificacion(self):
+        cupones = self.contenido("cupones")
+        self.assertIn("lo canjea una sola vez", cupones)
+        self.assertIn("llega o pasa queda vencido", cupones)
+        self.assertIn("notificación interna en la bandeja del cliente", cupones)
+        self.assertIn("los reintentos idempotentes no duplican", cupones)
+        self.assertIn("no se envían notificaciones push", cupones)
+
+    def test_equipo_no_atribuye_registro_de_visitas_ni_canje_al_personal(self):
+        equipo = self.contenido("equipo")
+        self.assertIn("el personal no registra visitas ni valida canjes", equipo)
+        self.assertIn("consulta la actividad", equipo)
+        self.assertNotIn("el empleado registra visitas", equipo)
 
 
 if __name__ == "__main__":
