@@ -16,6 +16,7 @@ from core.tests.helpers import (
     crear_dinamica_puntos,
     crear_negocio,
     crear_recompensa,
+    crear_sucursal,
     crear_tarjeta,
     crear_usuario,
 )
@@ -117,6 +118,26 @@ class ConcurrenciaTests(TransactionTestCase):
         self.assertEqual(len(resultados), 1)
         self.assertEqual(len(errores), 1)
         self.assertEqual(models.Canje.objects.count(), 1)
+        cupon.refresh_from_db()
+        self.assertEqual(cupon.status, 'canjeado')
+
+    def test_dos_canjes_simultaneos_con_sucursal_solo_consumen_una_vez(self):
+        sucursal = crear_sucursal(self.business, 'Centro')
+        recompensa = crear_recompensa(self.business, costo=10)
+        cupon = crear_cupon(self.consumer, self.business, recompensa)
+
+        def canjear(_):
+            return cupones.canjear_cupon(
+                usuario=self.consumer,
+                cupon_uuid=cupon.uuid,
+                sucursal_id=sucursal.pk,
+            )
+
+        resultados, errores = ejecutar_en_hilos(canjear)
+        self.assertEqual(len(resultados), 1)
+        self.assertEqual(len(errores), 1)
+        self.assertEqual(models.Canje.objects.count(), 1)
+        self.assertEqual(models.Canje.objects.get().sucursal_id, sucursal.pk)
         cupon.refresh_from_db()
         self.assertEqual(cupon.status, 'canjeado')
 

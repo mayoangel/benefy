@@ -162,19 +162,53 @@ class CuponesCanjesPortalTests(OperacionesBaseTests):
     def test_canjes_por_sucursal(self):
         owner = self.get(f'/api/v1/negocios/{self.business.pk}/canjes/')
         self.assertEqual(owner.data['count'], 2)
-        supervisor = self.get(
-            f'/api/v1/negocios/{self.business.pk}/canjes/', self.supervisor,
-        )
-        self.assertEqual(supervisor.data['count'], 1)
-        self.assertEqual(
-            supervisor.data['results'][0]['usuario_correo'],
-            self.client_user.correo,
-        )
+        for usuario in (self.supervisor, self.employee):
+            with self.subTest(usuario=usuario.correo):
+                response = self.get(
+                    f'/api/v1/negocios/{self.business.pk}/canjes/', usuario,
+                )
+                self.assertEqual(response.data['count'], 1)
+                self.assertEqual(
+                    response.data['results'][0]['usuario_correo'],
+                    self.client_user.correo,
+                )
         filtrado = self.get(
             f'/api/v1/negocios/{self.business.pk}/canjes/?'
             f'sucursal={self.branch2.pk}',
         )
         self.assertEqual(filtrado.data['count'], 1)
+
+    def test_canjes_sin_sucursal_no_se_muestran_a_sucursales(self):
+        cupon = crear_cupon(self.client_user, self.business, self.reward)
+        sin_sucursal = models.Canje.objects.create(
+            cupon=cupon, sucursal=None, negocio=self.business,
+            origen='cliente', metodo='visual',
+        )
+        owner = self.get(f'/api/v1/negocios/{self.business.pk}/canjes/')
+        self.assertEqual(owner.data['count'], 3)
+        self.assertIn(
+            sin_sucursal.pk,
+            [fila['id'] for fila in owner.data['results']],
+        )
+        for usuario in (self.supervisor, self.employee):
+            with self.subTest(usuario=usuario.correo):
+                response = self.get(
+                    f'/api/v1/negocios/{self.business.pk}/canjes/', usuario,
+                )
+                ids = [fila['id'] for fila in response.data['results']]
+                self.assertEqual(ids, [self.canje1.pk])
+                self.assertNotIn(sin_sucursal.pk, ids)
+
+    def test_supervisor_no_filtra_canjes_de_otra_sucursal(self):
+        for usuario in (self.supervisor, self.employee):
+            with self.subTest(usuario=usuario.correo):
+                response = self.get(
+                    f'/api/v1/negocios/{self.business.pk}/canjes/?'
+                    f'sucursal={self.branch2.pk}',
+                    usuario,
+                )
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response.data['codigo'], 'sin_permiso')
 
     def test_clientes_agregados_y_protegidos(self):
         response = self.get(f'/api/v1/negocios/{self.business.pk}/clientes/')

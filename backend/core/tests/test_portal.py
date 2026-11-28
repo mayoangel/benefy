@@ -189,6 +189,25 @@ class AislamientoSucursalTests(TestCase):
                     sorted(ids),
                 )
 
+    def test_canjes_sin_sucursal_solo_los_ve_el_dueno(self):
+        cupon = crear_cupon(self.consumer1, self.business, self.reward)
+        sin_sucursal = models.Canje.objects.create(
+            cupon=cupon, sucursal=None, negocio=self.business,
+            origen='cliente', metodo='visual',
+        )
+        owner = self.get(self.owner, '/api/v1/canjes/listar/')
+        self.assertEqual(len(owner.data), 3)
+        self.assertIn(
+            sin_sucursal.pk,
+            [fila['id'] for fila in owner.data],
+        )
+        for usuario in (self.supervisor, self.employee):
+            with self.subTest(usuario=usuario.correo):
+                response = self.get(usuario, '/api/v1/canjes/listar/')
+                ids = [fila['id'] for fila in response.data]
+                self.assertEqual(ids, [self.canje1.pk])
+                self.assertNotIn(sin_sucursal.pk, ids)
+
     def test_cupones_solo_dueno_ve_negocio_completo(self):
         owner = self.get(self.owner, '/api/v1/cupones-usuario/listar/')
         supervisor = self.get(self.supervisor, '/api/v1/cupones-usuario/listar/')

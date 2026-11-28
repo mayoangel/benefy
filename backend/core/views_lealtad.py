@@ -14,6 +14,7 @@ from core.pagination import PaginacionBenefy
 from core.serializers_lealtad import (
     AdquirirCuponSerializer,
     AjustePuntosSerializer,
+    CanjearCuponSerializer,
     CatalogoRecompensaSerializer,
     CicloTarjetaSerializer,
     CuponLealtadSerializer,
@@ -319,9 +320,13 @@ class CanjearCuponAPIView(APIView):
     throttle_classes = [throttling.CuponCanjearThrottle]
 
     def post(self, request, uuid):
+        serializer = CanjearCuponSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         try:
             canje, cupon = cupones.canjear_cupon(
-                usuario=request.user, cupon_uuid=uuid,
+                usuario=request.user,
+                cupon_uuid=uuid,
+                sucursal_id=serializer.validated_data.get('sucursal'),
             )
         except ErrorLealtad as exc:
             return _error(exc)

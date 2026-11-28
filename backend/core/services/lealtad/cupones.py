@@ -20,6 +20,9 @@ from core.services.lealtad.errores import (
     RecompensaInactiva,
     RecompensaVencida,
     SinStock,
+    SucursalInactiva,
+    SucursalInvalida,
+    SucursalNoEncontrada,
 )
 from core.utils.tiempo import ahora_utc
 
@@ -158,13 +161,49 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
         raise
 
 
-def canjear_cupon(*, usuario, cupon_uuid, ahora=None):
+def _resolver_sucursal_canje(cupon, sucursal_id):
+    """Valida la sucursal explícita o la deduce solo si es única y está activa."""
+    if sucursal_id is None:
+        activas = list(
+            models.Sucursal.objects.filter(
+                negocio_id=cupon.negocio_id,
+                status=True,
+            ).order_by('pk')[:2]
+        )
+        return activas[0] if len(activas) == 1 else None
+
+    if isinstance(sucursal_id, bool) or not isinstance(sucursal_id, (int, str)):
+        raise SucursalInvalida('La sucursal no es válida.')
+    try:
+        sucursal_pk = int(sucursal_id.strip()) if isinstance(sucursal_id, str) else sucursal_id
+    except (TypeError, ValueError):
+        raise SucursalInvalida('La sucursal no es válida.') from None
+    if sucursal_pk <= 0 or sucursal_pk > 9223372036854775807:
+        raise SucursalInvalida('La sucursal no es válida.')
+
+    sucursal = models.Sucursal.objects.filter(
+        pk=sucursal_pk,
+        negocio_id=cupon.negocio_id,
+    ).first()
+    if sucursal is None:
+        raise SucursalNoEncontrada('La sucursal no existe.')
+    if not sucursal.status:
+        raise SucursalInactiva('La sucursal está inactiva.')
+    return sucursal
+
+
+def canjear_cupon(*, usuario, cupon_uuid, sucursal_id=None, ahora=None):
     """Canje iniciado por el cliente. Consume el cupón de forma irreversible."""
     ahora = ahora or ahora_utc()
     try:
         cupon_uuid = uuid.UUID(str(cupon_uuid))
     except (TypeError, ValueError, AttributeError):
         raise CuponNoEncontrado('El cupón no existe.')
+
+    # La expiración se persiste en su propia transacción, acotada al cupón y a
+    # su propietario, para que el rechazo posterior no revierta el estado
+    # 'vencido'. Nunca permite modificar cupones ajenos.
+    expirar_cupones(usuario=usuario, cupon_uuid=cupon_uuid, ahora=ahora)
 
     try:
         with transaction.atomic():
@@ -177,6 +216,8 @@ def canjear_cupon(*, usuario, cupon_uuid, ahora=None):
                 raise CuponNoEncontrado('El cupón no existe.')
             if cupon.usuario_id != usuario.pk:
                 raise CuponAjeno('El cupón pertenece a otro usuario.')
+            if cupon.status == 'vencido':
+                raise CuponNoDisponible('El cupón está vencido.')
             if cupon.status != 'disponible':
                 raise CuponNoDisponible('El cupón ya fue utilizado o anulado.')
             if cupon.fecha_expiracion <= ahora:
@@ -184,11 +225,13 @@ def canjear_cupon(*, usuario, cupon_uuid, ahora=None):
             if models.Canje.objects.filter(cupon=cupon).exists():
                 raise CuponNoDisponible('El cupón ya fue canjeado.')
 
+            sucursal = _resolver_sucursal_canje(cupon, sucursal_id)
+
             token = uuid.uuid4()
             expira_en = ahora + timedelta(seconds=settings.CANJE_VALIDACION_SEGUNDOS)
             canje = models.Canje.objects.create(
                 cupon=cupon,
-                sucursal=None,
+                sucursal=sucursal,
                 negocio=cupon.negocio,
                 validado_por=None,
                 origen='cliente',
@@ -199,6 +242,11 @@ def canjear_cupon(*, usuario, cupon_uuid, ahora=None):
             cupon.status = 'canjeado'
             cupon.save(update_fields=['status'])
             return canje, cupon
+    except CuponNoDisponible:
+        # Si la fecha venció entre la comprobación previa y el bloqueo, el
+        # UPDATE condicional deja el estado persistido fuera de esta transacción.
+        expirar_cupones(usuario=usuario, cupon_uuid=cupon_uuid, ahora=ahora)
+        raise
     except IntegrityError:
         raise CuponNoDisponible('El cupón ya fue canjeado.') from None
 
