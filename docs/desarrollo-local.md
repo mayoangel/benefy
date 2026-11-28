@@ -96,7 +96,10 @@ serializado con las entradas `admin`, `business`, `user`, `supervisor`,
 | Cuenta | Permisos |
 | --- | --- |
 | `admin@benefy.com` | Administrador del portal de plataforma |
-| `business@benefy.com` | Propietario de los negocios del dataset |
+| `business@benefy.com` | Propietario de Barbería Norte |
+| `aurora@benefy.com` | Propietario de Café Aurora |
+| `impulso@benefy.com` | Propietario de Impulso Fitness |
+| `verde@benefy.com` | Propietario de Casa Verde |
 | `user@benefy.com` | Cliente: billetera, puntos, tarjetas, cupones e historial |
 | `supervisor@benefy.com` | Supervisor de la primera sucursal de cada negocio |
 | `employee@benefy.com` | Empleado de la primera sucursal de cada negocio |
@@ -128,6 +131,16 @@ consumos FIFO, expiraciones, ciclos, cupones y canjes pasan por los servicios
 existentes; no se insertan saldos calculados artificialmente. Las correcciones
 de fechas históricas solo afectan filas recién creadas por el seed.
 
+El dataset también cubre los flujos de alianzas y lealtad de la demostración:
+una alianza activa entre Café Aurora e Impulso Fitness con un beneficio por
+negocio, una solicitud pendiente de Café Aurora hacia Barbería Norte, la tarjeta
+de `user@benefy.com` en Café Aurora a un sello de completarse mediante visitas
+reales, un cupón disponible y vigente, canjes atribuidos a sucursal y
+notificaciones internas generadas por visitas y cupones. Las alianzas usan los
+servicios de solicitud, aceptación y alta de beneficios; no se insertan cupones,
+canjes, estados ni notificaciones de forma artificial. Una segunda ejecución de
+`demo-init` no duplica alianzas, visitas, cupones, beneficios ni notificaciones.
+
 La validación comprueba saldo frente a lotes y movimientos, signos y cantidades,
 duplicados diarios válidos, estado de cupones canjeados, alcance de sucursales y
 límites de plan. El historial permite consultar las estadísticas existentes; el
@@ -136,7 +149,10 @@ seed no añade gráficas ni funcionalidades analíticas nuevas a la web.
 ### Alcance del reemplazo
 
 La limpieza usa una lista explícita de modelos `core`, en orden de dependencias.
-No usa `TRUNCATE CASCADE`, no reinicia esquemas y no altera tablas, migraciones,
+La lista incluye los eventos de alianza, las solicitudes de eliminación de cuenta
+y las relaciones de facturación de Stripe de los negocios (`ClienteStripe` y
+`CheckoutStripe`), además de los datos de lealtad y negocio. No usa
+`TRUNCATE CASCADE`, no reinicia esquemas y no altera tablas, migraciones,
 funciones, triggers, políticas RLS, catálogos de planes/precios ni configuración
 global de Auth. Una huella de esas estructuras se compara antes y después.
 
@@ -160,8 +176,11 @@ python tools/verify_showcase.py --exercise
 ```
 
 La primera prueba usa exclusivamente una base local aislada. La verificación
-real prueba los cinco logins, confirmación, roles, métricas, planes, billetera,
-historial y logout con rechazo del refresh token. `--exercise` registra una
+real prueba los ocho logins, confirmación, roles, métricas, planes, billetera,
+tarjetas, cupones, historial, notificaciones y logout con rechazo del refresh
+token. Comprueba además que la alianza activa tiene beneficios en ambos
+negocios, que la solicitud pendiente existe y que los canjes de negocios con una
+sola sucursal quedaron atribuidos a esa sucursal. `--exercise` registra una
 visita diaria y adquiere/canjea un cupón con clave estable: puede añadir un
 registro legítimo de prueba, pero repetirla no duplica esa operación.
 
@@ -188,10 +207,11 @@ El perfil `local` del mismo Compose contiene un PostgreSQL aislado sin puerto
 publicado. `test-backend` crea y destruye exclusivamente su base `test_*`. No
 ejecutes pruebas de Django en el backend conectado al Supabase remoto.
 
-Las pruebas de demostración e históricas están separadas de la suite principal:
+Las pruebas de demostración e históricas están separadas de la suite principal y
+también deben ejecutarse sobre el PostgreSQL local aislado:
 
 ```powershell
-docker compose run --rm backend python manage.py test optional_tests
+python -c "import dev; env = dev.compose_environment(local=True); dev.compose(['run', '--rm', '--no-deps', 'backend', 'python', 'manage.py', 'test', 'optional_tests', '--noinput'], env, local=True)"
 ```
 
 No forman parte del CI ni deben ejecutarse contra un destino remoto sin
