@@ -82,6 +82,27 @@ class CuponAjeno(ErrorLealtad):
     http_status = 403
 
 
+class SucursalInvalida(ErrorLealtad):
+    """La sucursal indicada no es un identificador válido."""
+
+    codigo = "sucursal_invalida"
+    http_status = 400
+
+
+class SucursalNoEncontrada(ErrorLealtad):
+    """La sucursal no existe o no pertenece al negocio del cupón."""
+
+    codigo = "sucursal_no_encontrada"
+    http_status = 404
+
+
+class SucursalInactiva(ErrorLealtad):
+    """La sucursal indicada está inactiva."""
+
+    codigo = "sucursal_inactiva"
+    http_status = 403
+
+
 class AlianzaVencida(ErrorLealtad):
     """La alianza asociada a la recompensa no está vigente."""
 

@@ -33,6 +33,12 @@ class AdquirirCuponSerializer(serializers.Serializer):
     clave_idempotencia = serializers.UUIDField()
 
 
+class CanjearCuponSerializer(serializers.Serializer):
+    sucursal = serializers.IntegerField(
+        min_value=1, max_value=9223372036854775807, required=False,
+    )
+
+
 class AjustePuntosSerializer(serializers.Serializer):
     usuario = serializers.IntegerField(min_value=1)
     negocio = serializers.IntegerField(min_value=1)

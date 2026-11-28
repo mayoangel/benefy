@@ -12,9 +12,11 @@ from django.utils import timezone
 from core import models
 from core.services.lealtad import cupones, puntos, tarjetas, visitas
 from core.tests.helpers import (
+    crear_cupon,
     crear_dinamica_puntos,
     crear_negocio,
     crear_recompensa,
+    crear_sucursal,
     crear_tarjeta,
     crear_usuario,
 )
@@ -119,6 +121,26 @@ class ConcurrenciaTests(TransactionTestCase):
         cupon.refresh_from_db()
         self.assertEqual(cupon.status, 'canjeado')
 
+    def test_dos_canjes_simultaneos_con_sucursal_solo_consumen_una_vez(self):
+        sucursal = crear_sucursal(self.business, 'Centro')
+        recompensa = crear_recompensa(self.business, costo=10)
+        cupon = crear_cupon(self.consumer, self.business, recompensa)
+
+        def canjear(_):
+            return cupones.canjear_cupon(
+                usuario=self.consumer,
+                cupon_uuid=cupon.uuid,
+                sucursal_id=sucursal.pk,
+            )
+
+        resultados, errores = ejecutar_en_hilos(canjear)
+        self.assertEqual(len(resultados), 1)
+        self.assertEqual(len(errores), 1)
+        self.assertEqual(models.Canje.objects.count(), 1)
+        self.assertEqual(models.Canje.objects.get().sucursal_id, sucursal.pk)
+        cupon.refresh_from_db()
+        self.assertEqual(cupon.status, 'canjeado')
+
     def test_dos_adquisiciones_compiten_por_el_ultimo_stock(self):
         crear_recompensa(self.business, costo=10, cantidad_disponible=1)
         recompensa = models.Recompensa.objects.get()
@@ -168,3 +190,19 @@ class ConcurrenciaTests(TransactionTestCase):
         self.assertEqual(errores, [])
         self.assertEqual(models.CicloTarjeta.objects.count(), 1)
         self.assertEqual(models.CicloTarjeta.objects.get().sellos_actuales, 2)
+
+    def test_dos_expiraciones_simultaneas_del_mismo_cupon(self):
+        recompensa = crear_recompensa(self.business, costo=10)
+        cupon = crear_cupon(
+            self.consumer, self.business, recompensa, dias=-1,
+        )
+
+        def expirar(_):
+            return cupones.expirar_cupones()
+
+        resultados, errores = ejecutar_en_hilos(expirar)
+        self.assertEqual(errores, [])
+        self.assertEqual(len(resultados), 2)
+        self.assertEqual(sum(resultados), 1)
+        cupon.refresh_from_db()
+        self.assertEqual(cupon.status, 'vencido')

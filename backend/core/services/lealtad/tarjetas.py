@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 
 from core import models
+from core.services import notificaciones
 from core.services.lealtad.errores import ConfiguracionInvalida, ErrorLealtad, RecompensaVencida
 from core.utils.tiempo import ahora_utc
 
@@ -110,6 +111,11 @@ def emitir_cupon_meta(ciclo, ahora=None):
     )
     ciclo.cupon = cupon
     ciclo.save(update_fields=['cupon'])
+    notificaciones.notificar_cupon(
+        usuario=ciclo.usuario,
+        negocio=ciclo.negocio,
+        cupon=cupon,
+    )
     return cupon
 
 

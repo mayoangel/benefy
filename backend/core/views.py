@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from core import models, permissions, serializers, throttling
 from core.access import ResourceAccessMixin
 from core.services import cuentas
+from core.services.lealtad import cupones
 
 
 class ProfileConflict(APIException):
@@ -361,6 +362,14 @@ class CuponUsuarioListAPIView(ResourceAccessMixin, generics.ListAPIView):
     serializer_class = serializers.CuponUsuarioSerializerList
 
     def get_queryset(self):
+        user = self.request.user
+        if permissions.es_usuario_benefy(user):
+            if permissions.es_admin_sistema(user):
+                cupones.expirar_cupones()
+            else:
+                cupones.expirar_cupones(usuario=user)
+                for negocio in permissions.negocios_administrados(user):
+                    cupones.expirar_cupones(negocio=negocio)
         return super().get_queryset().select_related('negocio', 'recompensa', 'usuario')
 
 

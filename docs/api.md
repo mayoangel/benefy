@@ -322,8 +322,17 @@ incluyen `sucursal_nombre`. El catálogo agrega `slug`, `descripcion`, `direccio
 `negocio_logo_url`, `uuid`, `titulo_beneficio`, `descripcion_beneficio`,
 `tipo_beneficio`, `descuento_beneficio`, `condiciones_beneficio`,
 `costo_pagado`, `fecha_emision` y `fecha_expiracion`.
+
+Los listados de cupones normalizan a `vencido` los cupones disponibles cuya
+fecha de expiración ya pasó; la operación es idempotente y no devuelve puntos.
+También puede ejecutarse desde el backend con
+`python manage.py expirar_cupones [--dry-run] [--usuario ID] [--negocio ID]`.
+
 `GET /api/v1/notificaciones/listar/` incluye `cuerpo`, `leida` y `fecha_envio`
-para que la bandeja móvil no dependa de datos locales.
+para que la bandeja móvil no dependa de datos locales. El endpoint solo devuelve
+las notificaciones del usuario autenticado. El backend crea avisos `visita` al
+registrar una visita nueva y `cupon` al emitir un cupón por puntos o por
+recompensa meta; no hay notificaciones push.
 
 ### Resolver QR antes de registrar
 

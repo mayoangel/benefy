@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from core import models
-from core.services.lealtad import visitas
+from core.services.lealtad import tarjetas, visitas
 from core.tests.helpers import (
     crear_negocio,
     crear_recompensa,
@@ -40,6 +40,41 @@ class TarjetasTests(TestCase):
         self.assertEqual(ciclos[0].estado, 'completado')
         self.assertEqual(ciclos[1].estado, 'en_curso')
         self.assertEqual(ciclos[1].sellos_actuales, 0)
+
+    def test_recompensa_meta_genera_una_notificacion_de_cupon(self):
+        crear_tarjeta(self.business, meta=2, repetible=False, titulo='Corte')
+        self.visitar(0)
+        with self.captureOnCommitCallbacks(execute=True):
+            resultado = self.visitar(1)
+
+        self.assertTrue(resultado['tarjetas'][0]['completado'])
+        self.assertEqual(
+            models.Notificacion.objects.filter(
+                usuario=self.consumer, tipo='cupon',
+            ).count(),
+            1,
+        )
+        notificacion = models.Notificacion.objects.get(tipo='cupon')
+        self.assertIn('Recompensa meta', notificacion.titulo)
+        self.assertIn(self.business.nombre, notificacion.cuerpo)
+        self.assertIn('billetera', notificacion.cuerpo)
+
+    def test_cupon_meta_existente_no_duplica_notificacion(self):
+        crear_tarjeta(self.business, meta=2, repetible=False)
+        self.visitar(0)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.visitar(1)
+
+        ciclo = models.CicloTarjeta.objects.get(estado='completado')
+        cupon = models.CuponUsuario.objects.get()
+        with self.captureOnCommitCallbacks(execute=True):
+            repetido = tarjetas.emitir_cupon_meta(ciclo)
+
+        self.assertEqual(repetido, cupon)
+        self.assertEqual(
+            models.Notificacion.objects.filter(tipo='cupon').count(),
+            1,
+        )
 
     def test_tarjeta_de_una_sola_vez_no_crea_otro_ciclo(self):
         crear_tarjeta(self.business, meta=2, repetible=False, titulo='Bienvenida')

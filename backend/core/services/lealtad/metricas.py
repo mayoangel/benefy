@@ -1,11 +1,9 @@
 """Métricas básicas del panel del negocio."""
 
-from datetime import datetime, time, timedelta
-
 from django.db.models import Count, Sum
 
 from core import models
-from core.utils.tiempo import zona_del_negocio
+from core.utils.tiempo import rango_utc_negocio
 
 
 def metricas_negocio(negocio, desde, hasta, sucursales=None, incluir_totales=True):
@@ -15,9 +13,7 @@ def metricas_negocio(negocio, desde, hasta, sucursales=None, incluir_totales=Tru
     para un alcance por sucursal se devuelven como ``None`` para no mezclar
     datos de todo el negocio.
     """
-    zona = zona_del_negocio(negocio)
-    inicio = datetime.combine(desde, time.min, tzinfo=zona)
-    fin = datetime.combine(hasta + timedelta(days=1), time.min, tzinfo=zona)
+    inicio, fin = rango_utc_negocio(negocio, desde, hasta)
 
     visitas = models.RegistroActividad.objects.filter(
         negocio=negocio,

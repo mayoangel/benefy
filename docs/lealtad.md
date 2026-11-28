@@ -55,6 +55,13 @@ Los contratos de API están en [api.md](./api.md).
 - La adquisición exige una **clave de idempotencia** generada por el cliente. La misma clave debe reutilizarse en reintentos; si se usa para otra recompensa u operación, el backend responde conflicto.
 - Un cupón adquirido conserva sus condiciones aunque la recompensa o la dinámica cambien.
 
+### Expiración de cupones
+
+- Un cupón `disponible` cuya fecha de expiración ya pasó pasa a `vencido` de forma idempotente al consultarse (billetera y listados) o mediante el comando `python manage.py expirar_cupones`.
+- La expiración no devuelve puntos ni genera movimientos de puntos.
+- Los cupones canjeados o anulados conservan su estado.
+- El canje rechaza cupones vencidos.
+
 ## 5. Canje
 
 - El canje lo inicia el cliente desde la aplicación móvil.
@@ -75,7 +82,17 @@ Los contratos de API están en [api.md](./api.md).
 - Los ajustes de puntos solo los realiza `admin_sistema` y no pueden dejar saldo negativo.
 - Los ajustes y anulaciones conservan el registro original.
 
-## 7. Seguridad y consistencia
+## 7. Notificaciones internas
+
+- La bandeja móvil se llena únicamente con eventos reales de lealtad del consumidor.
+- Una visita nueva genera una notificación `visita` con el negocio, los puntos ganados y los sellos avanzados.
+- Una visita repetida el mismo día (`already_registered`) no genera otra notificación.
+- La adquisición de un cupón con puntos y la entrega de una recompensa meta generan una notificación `cupon`.
+- Los reintentos idempotentes y los cupones ya existentes no duplican la notificación.
+- Las notificaciones se crean después de confirmar la transacción de lealtad; un fallo al crearlas no revierte la visita ni el cupón.
+- No se generan notificaciones de alianzas, invitaciones, promociones, portal ni notificaciones push.
+
+## 8. Seguridad y consistencia
 
 El backend impide:
 
@@ -87,7 +104,7 @@ El backend impide:
 - Canjear un cupón más de una vez.
 - Utilizar puntos de una alianza vencida.
 
-## 8. Configuración del negocio
+## 9. Configuración del negocio
 
 Cada negocio define puntos por visita, vigencia de los puntos, número de visitas
 por tarjeta, si la tarjeta es repetible o de una sola ocasión, recompensas con

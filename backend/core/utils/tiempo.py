@@ -1,6 +1,6 @@
 """Cálculo de fechas locales a partir de la zona horaria del negocio."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.utils import timezone
@@ -28,3 +28,19 @@ def fecha_negocio(negocio, momento: datetime | None = None) -> date:
     if timezone.is_naive(momento):
         momento = timezone.make_aware(momento, timezone.utc)
     return momento.astimezone(zona_del_negocio(negocio)).date()
+
+
+def rango_utc_negocio(negocio, desde=None, hasta=None):
+    """Límites UTC [inicio, fin) para fechas locales inclusivas del negocio.
+
+    ``desde`` y ``hasta`` son date opcionales; el límite superior es exclusivo
+    (inicio del día siguiente en la zona del negocio). Devuelve (inicio, fin),
+    con None en los extremos no solicitados.
+    """
+    zona = zona_del_negocio(negocio)
+    inicio = datetime.combine(desde, time.min, tzinfo=zona) if desde else None
+    fin = (
+        datetime.combine(hasta + timedelta(days=1), time.min, tzinfo=zona)
+        if hasta else None
+    )
+    return inicio, fin

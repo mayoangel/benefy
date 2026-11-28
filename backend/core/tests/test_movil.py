@@ -180,3 +180,30 @@ class RespuestasMovilesTests(TestCase):
         notificaciones = self.client.get('/api/v1/notificaciones/listar/')
         self.assertEqual(notificaciones.status_code, 200)
         self.assertEqual(notificaciones.data[0]['cuerpo'], 'Cuerpo real')
+
+    def test_billetera_excluye_y_normaliza_cupon_vencido(self):
+        vencido = crear_cupon(
+            self.user, self.business, self.reward, dias=-1,
+        )
+        response = self.client.get('/api/v1/mi/billetera/')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(
+            str(vencido.uuid),
+            [fila['uuid'] for fila in response.data['cupones']],
+        )
+        vencido.refresh_from_db()
+        self.assertEqual(vencido.status, 'vencido')
+
+    def test_listado_movil_normaliza_cupon_vencido(self):
+        vencido = crear_cupon(
+            self.user, self.business, self.reward, dias=-1,
+        )
+        response = self.client.get('/api/v1/cupones-usuario/listar/')
+        self.assertEqual(response.status_code, 200)
+        fila = next(
+            item for item in response.data
+            if item['uuid'] == str(vencido.uuid)
+        )
+        self.assertEqual(fila['status'], 'vencido')
+        vencido.refresh_from_db()
+        self.assertEqual(vencido.status, 'vencido')

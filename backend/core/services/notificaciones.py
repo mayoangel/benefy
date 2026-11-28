@@ -1,0 +1,150 @@
+"""Notificaciones internas para eventos de lealtad del consumidor.
+
+La bandeja móvil consume estos registros mediante la API existente. Este módulo
+no envía push ni crea notificaciones para flujos de alianzas, invitaciones,
+promociones o del portal.
+"""
+
+import logging
+
+from django.db import transaction
+
+from core import models
+
+logger = logging.getLogger(__name__)
+
+_MAX_TITULO = models.Notificacion._meta.get_field('titulo').max_length
+_TIPOS_VALIDOS = {tipo for tipo, _etiqueta in models.TIPOS_NOTIFICACION}
+
+
+def crear_notificacion(usuario, tipo, titulo, cuerpo):
+    """Crea una notificación interna sin interrumpir el flujo que la origina.
+
+    Ignora usuarios nulos o inactivos, tipos desconocidos y textos vacíos.
+    Recorta el título al límite del modelo y nunca propaga errores de escritura.
+    """
+    try:
+        if usuario is None or getattr(usuario, 'pk', None) is None:
+            return None
+        if not getattr(usuario, 'is_active', False):
+            return None
+
+        tipo = str(tipo or '').strip()
+        if tipo not in _TIPOS_VALIDOS:
+            logger.warning('Se omitió una notificación con un tipo no permitido.')
+            return None
+
+        titulo = str(titulo or '').strip()[:_MAX_TITULO]
+        cuerpo = str(cuerpo or '').strip()
+        if not titulo or not cuerpo:
+            return None
+
+        return models.Notificacion.objects.create(
+            usuario=usuario,
+            tipo=tipo,
+            titulo=titulo,
+            cuerpo=cuerpo,
+        )
+    except Exception:
+        # Una notificación es un efecto secundario: nunca debe tumbar la
+        # operación de lealtad ni revertir su transacción.
+        logger.warning(
+            'No se pudo crear una notificación interna.',
+            exc_info=True,
+        )
+        return None
+
+
+def _crear_despues_del_commit(usuario, tipo, titulo, cuerpo):
+    """Callback tolerante a fallos, incluso si se sustituye crear_notificacion."""
+    try:
+        crear_notificacion(usuario, tipo, titulo, cuerpo)
+    except Exception:
+        logger.warning(
+            'No se pudo crear una notificación interna diferida.',
+            exc_info=True,
+        )
+
+
+def programar_notificacion(usuario, tipo, titulo, cuerpo):
+    """Crea la notificación solo si la transacción actual confirma.
+
+    Bajo autocommit el callback se ejecuta de inmediato. Si la transacción se
+    revierte, Django descarta el callback y no queda ningún aviso huérfano.
+    """
+    try:
+        transaction.on_commit(
+            lambda: _crear_despues_del_commit(usuario, tipo, titulo, cuerpo),
+        )
+    except Exception:
+        logger.warning(
+            'No se pudo programar una notificación interna.',
+            exc_info=True,
+        )
+
+
+def notificar_visita(*, usuario, negocio, puntos_otorgados, tarjetas):
+    """Resume una visita nueva con negocio, puntos y sellos avanzados."""
+    try:
+        nombre_negocio = (getattr(negocio, 'nombre', '') or '').strip() or 'tu negocio'
+        partes = [f'Registramos tu visita en {nombre_negocio}.']
+        if puntos_otorgados:
+            sufijo = 's' if puntos_otorgados != 1 else ''
+            partes.append(f'Ganaste {puntos_otorgados} punto{sufijo}.')
+
+        tarjetas = list(tarjetas or [])
+        if tarjetas:
+            # avanzar_tarjetas agrega un resultado únicamente cuando suma un
+            # sello, por lo que cada fila representa un sello avanzado.
+            cantidad = len(tarjetas)
+            sufijo = 's' if cantidad != 1 else ''
+            detalle = f'Sellos: +{cantidad} en {cantidad} tarjeta{sufijo}.'
+            completadas = sum(1 for fila in tarjetas if fila.get('completado'))
+            if completadas:
+                sufijo_completadas = 's' if completadas != 1 else ''
+                detalle += f' Completaste {completadas} tarjeta{sufijo_completadas}.'
+            partes.append(detalle)
+
+        programar_notificacion(
+            usuario,
+            'visita',
+            f'Visita registrada en {nombre_negocio}',
+            ' '.join(partes),
+        )
+    except Exception:
+        logger.warning(
+            'No se pudo preparar la notificación de visita.',
+            exc_info=True,
+        )
+
+
+def notificar_cupon(*, usuario, negocio, cupon):
+    """Avisa de un cupón recién emitido sin exponer identificadores internos."""
+    try:
+        nombre_negocio = (getattr(negocio, 'nombre', '') or '').strip() or 'tu negocio'
+        beneficio = (
+            getattr(cupon, 'titulo_beneficio', '')
+            or getattr(getattr(cupon, 'recompensa', None), 'titulo', '')
+            or 'tu recompensa'
+        )
+        beneficio = str(beneficio).strip() or 'tu recompensa'
+
+        if getattr(cupon, 'origen', '') == 'meta':
+            titulo = f'Recompensa meta: {beneficio}'
+            cuerpo = (
+                f'Completaste una tarjeta de sellos en {nombre_negocio} y '
+                f'obtuviste "{beneficio}". Ya está disponible en tu billetera.'
+            )
+        else:
+            titulo = f'Cupón disponible: {beneficio}'
+            cuerpo = (
+                f'Adquiriste "{beneficio}" en {nombre_negocio} con tus puntos. '
+                'Ya está disponible en tu billetera.'
+            )
+
+        programar_notificacion(usuario, 'cupon', titulo, cuerpo)
+    except Exception:
+        logger.warning(
+            'No se pudo preparar la notificación de cupón.',
+            exc_info=True,
+        )
