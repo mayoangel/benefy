@@ -12,6 +12,7 @@ from django.utils import timezone
 from core import models
 from core.services.lealtad import cupones, puntos, tarjetas, visitas
 from core.tests.helpers import (
+    crear_cupon,
     crear_dinamica_puntos,
     crear_negocio,
     crear_recompensa,
@@ -168,3 +169,19 @@ class ConcurrenciaTests(TransactionTestCase):
         self.assertEqual(errores, [])
         self.assertEqual(models.CicloTarjeta.objects.count(), 1)
         self.assertEqual(models.CicloTarjeta.objects.get().sellos_actuales, 2)
+
+    def test_dos_expiraciones_simultaneas_del_mismo_cupon(self):
+        recompensa = crear_recompensa(self.business, costo=10)
+        cupon = crear_cupon(
+            self.consumer, self.business, recompensa, dias=-1,
+        )
+
+        def expirar(_):
+            return cupones.expirar_cupones()
+
+        resultados, errores = ejecutar_en_hilos(expirar)
+        self.assertEqual(errores, [])
+        self.assertEqual(len(resultados), 2)
+        self.assertEqual(sum(resultados), 1)
+        cupon.refresh_from_db()
+        self.assertEqual(cupon.status, 'vencido')

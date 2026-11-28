@@ -55,6 +55,13 @@ Los contratos de API están en [api.md](./api.md).
 - La adquisición exige una **clave de idempotencia** generada por el cliente. La misma clave debe reutilizarse en reintentos; si se usa para otra recompensa u operación, el backend responde conflicto.
 - Un cupón adquirido conserva sus condiciones aunque la recompensa o la dinámica cambien.
 
+### Expiración de cupones
+
+- Un cupón `disponible` cuya fecha de expiración ya pasó pasa a `vencido` de forma idempotente al consultarse (billetera y listados) o mediante el comando `python manage.py expirar_cupones`.
+- La expiración no devuelve puntos ni genera movimientos de puntos.
+- Los cupones canjeados o anulados conservan su estado.
+- El canje rechaza cupones vencidos.
+
 ## 5. Canje
 
 - El canje lo inicia el cliente desde la aplicación móvil.

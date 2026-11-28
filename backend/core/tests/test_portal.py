@@ -197,6 +197,20 @@ class AislamientoSucursalTests(TestCase):
         self.assertEqual(supervisor.data, [])
         self.assertEqual(employee.data, [])
 
+    def test_listado_propietario_normaliza_cupon_vencido(self):
+        vencido = crear_cupon(
+            self.consumer1, self.business, self.reward, dias=-1,
+        )
+        response = self.get(self.owner, '/api/v1/cupones-usuario/listar/')
+        self.assertEqual(response.status_code, 200)
+        fila = next(
+            item for item in response.data
+            if item['uuid'] == str(vencido.uuid)
+        )
+        self.assertEqual(fila['status'], 'vencido')
+        vencido.refresh_from_db()
+        self.assertEqual(vencido.status, 'vencido')
+
     def test_metricas_por_sucursal(self):
         owner = self.get(
             self.owner, f'/api/v1/negocios/{self.business.pk}/metricas/',

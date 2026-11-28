@@ -237,3 +237,33 @@ def anular_cupon(*, cupon_uuid, motivo, administrador, ahora=None):
                 'anulado', 'anulado_en', 'anulado_por', 'motivo_anulacion',
             ])
         return cupon
+
+
+def expirar_cupones(*, usuario=None, negocio=None, cupon_uuid=None, ahora=None, dry_run=False):
+    """Marca como vencidos los cupones disponibles cuya expiración ya pasó.
+
+    Idempotente y transaccional. No genera movimientos de puntos ni devoluciones.
+    Devuelve la cantidad de cupones marcados (o que se marcarían con dry_run).
+    """
+    ahora = ahora or ahora_utc()
+    queryset = models.CuponUsuario.objects.filter(
+        status='disponible',
+        fecha_expiracion__isnull=False,
+        fecha_expiracion__lte=ahora,
+    )
+    if usuario is not None:
+        queryset = queryset.filter(usuario=usuario)
+    if negocio is not None:
+        queryset = queryset.filter(negocio=negocio)
+    if cupon_uuid is not None:
+        try:
+            cupon_uuid = uuid.UUID(str(cupon_uuid))
+        except (TypeError, ValueError, AttributeError):
+            return 0
+        queryset = queryset.filter(uuid=cupon_uuid)
+    if dry_run:
+        return queryset.count()
+    # El UPDATE condicional es atómico: PostgreSQL reevalúa el WHERE tras el
+    # bloqueo de fila, de modo que nunca pisa un cupón canjeado o anulado.
+    with transaction.atomic():
+        return queryset.update(status='vencido')

@@ -1,6 +1,6 @@
 """Pruebas de operaciones del portal: visitas, cupones, canjes, clientes y tarjetas."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 
 from django.test import TestCase
 from django.utils import timezone
@@ -302,3 +302,264 @@ class TarjetasPortalTests(OperacionesBaseTests):
         self.assertEqual(response.status_code, 200)
         cupon.refresh_from_db()
         self.assertEqual(cupon.status, 'disponible')
+
+
+class FiltrosFechaZonaHorariaTests(TestCase):
+    def setUp(self):
+        self.owner = crear_usuario()
+        self.consumer = crear_usuario()
+        self.business = crear_negocio(
+            'Zona Horaria', zona_horaria='America/Tijuana',
+        )
+        models.UsuarioNegocio.objects.create(
+            usuario=self.owner, negocio=self.business,
+            sucursal=None, rol_comercio='dueno',
+        )
+        self.reward = crear_recompensa(self.business, costo=10)
+        self.client = APIClient()
+
+    def get(self, path):
+        self.client.force_authenticate(self.owner)
+        return self.client.get(path)
+
+    def url_canjes(self, desde=None, hasta=None):
+        params = '&'.join(
+            f'{nombre}={valor}'
+            for nombre, valor in (('desde', desde), ('hasta', hasta))
+            if valor is not None
+        )
+        base = f'/api/v1/negocios/{self.business.pk}/canjes/'
+        return f'{base}?{params}' if params else base
+
+    def url_cupones(self, desde=None, hasta=None):
+        params = '&'.join(
+            f'{nombre}={valor}'
+            for nombre, valor in (('desde', desde), ('hasta', hasta))
+            if valor is not None
+        )
+        base = f'/api/v1/negocios/{self.business.pk}/cupones/'
+        return f'{base}?{params}' if params else base
+
+    def crear_canje(self, fecha):
+        cupon = crear_cupon(self.consumer, self.business, self.reward)
+        canje = models.Canje.objects.create(
+            cupon=cupon, negocio=self.business,
+            origen='cliente', metodo='visual',
+        )
+        models.Canje.objects.filter(pk=canje.pk).update(fecha=fecha)
+        return canje
+
+    def crear_emision(self, fecha):
+        cupon = crear_cupon(self.consumer, self.business, self.reward)
+        models.CuponUsuario.objects.filter(pk=cupon.pk).update(
+            fecha_emision=fecha,
+        )
+        return cupon
+
+    def test_canje_cerca_de_medianoche_en_invierno(self):
+        canje = self.crear_canje(
+            datetime(2026, 1, 15, 7, 30, tzinfo=dt_timezone.utc),
+        )
+        response = self.get(self.url_canjes(
+            desde='2026-01-14', hasta='2026-01-14',
+        ))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['id'], canje.pk)
+
+        response = self.get(self.url_canjes(
+            desde='2026-01-15', hasta='2026-01-15',
+        ))
+        self.assertEqual(response.data['count'], 0)
+
+    def test_canje_cerca_de_medianoche_en_verano(self):
+        canje = self.crear_canje(
+            datetime(2026, 7, 15, 6, 30, tzinfo=dt_timezone.utc),
+        )
+        response = self.get(self.url_canjes(
+            desde='2026-07-14', hasta='2026-07-14',
+        ))
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['id'], canje.pk)
+
+        response = self.get(self.url_canjes(
+            desde='2026-07-15', hasta='2026-07-15',
+        ))
+        self.assertEqual(response.data['count'], 0)
+
+    def test_canje_usa_zona_del_negocio_distinta(self):
+        self.business.zona_horaria = 'America/Mexico_City'
+        self.business.save(update_fields=['zona_horaria'])
+        canje = self.crear_canje(
+            datetime(2026, 1, 15, 5, 30, tzinfo=dt_timezone.utc),
+        )
+        response = self.get(self.url_canjes(
+            desde='2026-01-14', hasta='2026-01-14',
+        ))
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['id'], canje.pk)
+
+        response = self.get(self.url_canjes(
+            desde='2026-01-15', hasta='2026-01-15',
+        ))
+        self.assertEqual(response.data['count'], 0)
+
+    def test_canjes_en_el_dia_del_cambio_de_horario(self):
+        canjes = [
+            self.crear_canje(datetime(
+                2026, 3, 8, 9, 30, tzinfo=dt_timezone.utc,
+            )),
+            self.crear_canje(datetime(
+                2026, 3, 8, 10, 30, tzinfo=dt_timezone.utc,
+            )),
+            self.crear_canje(datetime(
+                2026, 3, 9, 6, 30, tzinfo=dt_timezone.utc,
+            )),
+        ]
+        response = self.get(self.url_canjes(
+            desde='2026-03-08', hasta='2026-03-08',
+        ))
+        self.assertEqual(response.data['count'], 3)
+        self.assertEqual(
+            sorted(fila['id'] for fila in response.data['results']),
+            sorted(canje.pk for canje in canjes),
+        )
+
+        response = self.get(self.url_canjes(
+            desde='2026-03-09', hasta='2026-03-09',
+        ))
+        self.assertEqual(response.data['count'], 0)
+
+    def test_limites_parciales_de_fechas_en_canjes(self):
+        primero = self.crear_canje(
+            datetime(2026, 1, 14, 20, 0, tzinfo=dt_timezone.utc),
+        )
+        segundo = self.crear_canje(
+            datetime(2026, 1, 15, 20, 0, tzinfo=dt_timezone.utc),
+        )
+        tercero = self.crear_canje(
+            datetime(2026, 1, 16, 20, 0, tzinfo=dt_timezone.utc),
+        )
+
+        self.assertEqual(
+            self.get(self.url_canjes(desde='2026-01-15')).data['count'], 2,
+        )
+        self.assertEqual(
+            self.get(self.url_canjes(hasta='2026-01-15')).data['count'], 2,
+        )
+        response = self.get(self.url_canjes(
+            desde='2026-01-15', hasta='2026-01-15',
+        ))
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['id'], segundo.pk)
+        self.assertEqual(self.get(self.url_canjes()).data['count'], 3)
+        self.assertIn(
+            primero.pk,
+            [fila['id'] for fila in self.get(self.url_canjes()).data['results']],
+        )
+        self.assertIn(
+            tercero.pk,
+            [fila['id'] for fila in self.get(self.url_canjes()).data['results']],
+        )
+
+    def test_fechas_invalidas_y_rango_invertido(self):
+        rutas = (
+            self.url_canjes(desde='2026-13-01'),
+            self.url_canjes(desde='2026-01-15', hasta='2026-01-14'),
+            self.url_cupones(desde='2026-13-01'),
+            self.url_cupones(desde='2026-01-15', hasta='2026-01-14'),
+        )
+        for ruta in rutas:
+            with self.subTest(ruta=ruta):
+                response = self.get(ruta)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data['codigo'], 'fechas_invalidas')
+
+    def test_cupones_cerca_de_medianoche_en_invierno(self):
+        cupon = self.crear_emision(
+            datetime(2026, 1, 15, 7, 30, tzinfo=dt_timezone.utc),
+        )
+        response = self.get(self.url_cupones(
+            desde='2026-01-14', hasta='2026-01-14',
+        ))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['id'], cupon.pk)
+
+        response = self.get(self.url_cupones(
+            desde='2026-01-15', hasta='2026-01-15',
+        ))
+        self.assertEqual(response.data['count'], 0)
+
+    def test_cupones_cerca_de_medianoche_en_verano(self):
+        cupon = self.crear_emision(
+            datetime(2026, 7, 15, 6, 30, tzinfo=dt_timezone.utc),
+        )
+        response = self.get(self.url_cupones(
+            desde='2026-07-14', hasta='2026-07-14',
+        ))
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['id'], cupon.pk)
+
+        response = self.get(self.url_cupones(
+            desde='2026-07-15', hasta='2026-07-15',
+        ))
+        self.assertEqual(response.data['count'], 0)
+
+    def test_limites_parciales_de_fechas_en_cupones(self):
+        self.crear_emision(datetime(2026, 1, 14, 20, 0, tzinfo=dt_timezone.utc))
+        segundo = self.crear_emision(
+            datetime(2026, 1, 15, 20, 0, tzinfo=dt_timezone.utc),
+        )
+        self.crear_emision(datetime(2026, 1, 16, 20, 0, tzinfo=dt_timezone.utc))
+
+        self.assertEqual(
+            self.get(self.url_cupones(desde='2026-01-15')).data['count'], 2,
+        )
+        self.assertEqual(
+            self.get(self.url_cupones(hasta='2026-01-15')).data['count'], 2,
+        )
+        response = self.get(self.url_cupones(
+            desde='2026-01-15', hasta='2026-01-15',
+        ))
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['id'], segundo.pk)
+        self.assertEqual(self.get(self.url_cupones()).data['count'], 3)
+
+    def test_filtro_estado_normaliza_cupones_vencidos(self):
+        vencido = crear_cupon(
+            self.consumer, self.business, self.reward, dias=-1,
+        )
+        disponible = crear_cupon(
+            self.consumer, self.business, self.reward, dias=30,
+        )
+        canjeado = crear_cupon(
+            self.consumer, self.business, self.reward,
+            dias=30, status='canjeado',
+        )
+        anulado = crear_cupon(
+            self.consumer, self.business, self.reward,
+            dias=30, status='anulado',
+        )
+
+        response = self.get(self.url_cupones())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 4)
+        vencido.refresh_from_db()
+        self.assertEqual(vencido.status, 'vencido')
+
+        vencidos = self.get(f'{self.url_cupones()}?estado=vencido')
+        self.assertEqual(vencidos.data['count'], 1)
+        self.assertEqual(vencidos.data['results'][0]['id'], vencido.pk)
+
+        disponibles = self.get(f'{self.url_cupones()}?estado=disponible')
+        self.assertEqual(
+            [fila['id'] for fila in disponibles.data['results']],
+            [disponible.pk],
+        )
+        self.assertEqual(
+            self.get(f'{self.url_cupones()}?estado=canjeado').data['count'], 1,
+        )
+        self.assertEqual(
+            self.get(f'{self.url_cupones()}?estado=anulado').data['count'], 1,
+        )

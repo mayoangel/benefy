@@ -157,6 +157,7 @@ class BilleteraAPIView(APIView):
     def get(self, request):
         negocio_id = _negocio_filtro(request)
         puntos.expirar_puntos(usuario=request.user)
+        cupones.expirar_cupones(usuario=request.user)
 
         saldos = models.SaldoPuntos.objects.filter(
             usuario=request.user,
@@ -164,7 +165,7 @@ class BilleteraAPIView(APIView):
         tarjetas = models.CicloTarjeta.objects.filter(
             usuario=request.user, estado='en_curso',
         ).select_related('negocio')
-        cupones = models.CuponUsuario.objects.filter(
+        cupones_disponibles = models.CuponUsuario.objects.filter(
             usuario=request.user,
             status='disponible',
             fecha_expiracion__gt=timezone.now(),
@@ -172,12 +173,12 @@ class BilleteraAPIView(APIView):
         if negocio_id is not None:
             saldos = saldos.filter(negocio_id=negocio_id)
             tarjetas = tarjetas.filter(negocio_id=negocio_id)
-            cupones = cupones.filter(negocio_id=negocio_id)
+            cupones_disponibles = cupones_disponibles.filter(negocio_id=negocio_id)
 
         return Response({
             'saldos': SaldoPuntosSerializer(saldos, many=True).data,
             'tarjetas': CicloTarjetaSerializer(tarjetas, many=True).data,
-            'cupones': CuponLealtadSerializer(cupones, many=True).data,
+            'cupones': CuponLealtadSerializer(cupones_disponibles, many=True).data,
         })
 
 
