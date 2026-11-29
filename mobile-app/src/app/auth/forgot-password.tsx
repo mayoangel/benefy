@@ -14,12 +14,14 @@ import {
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { responsiveStyles, useWideLayout } from '../../components/responsive';
 
 import { colors } from '../../constants/theme';
 import { useAuth } from '../../auth/AuthContext';
 import { supabase } from '../../lib/supabase';
 
 export default function ForgotPasswordScreen() {
+  const wide = useWideLayout();
   const router = useRouter();
   const { recovering, beginRecovery, finishRecovery } = useAuth();
   const [step, setStep] = useState<'request' | 'verify'>('request');
@@ -117,7 +119,7 @@ export default function ForgotPasswordScreen() {
         style={styles.flex}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[styles.container, wide && responsiveStyles.authForm]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

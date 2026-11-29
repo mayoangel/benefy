@@ -29,18 +29,22 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [alert, setAlert] = useState<AlertState | null>(null);
-  const confirmado = new URLSearchParams(location.search).get('confirmado') === '1';
+  const params = new URLSearchParams(location.search);
+  const confirmationReturn = params.get('confirmado') === '1';
+  const confirmationError = params.has('error') || params.has('error_code')
+    || new URLSearchParams(location.hash.slice(1)).has('error');
+  const registrationConfirmed = location.state?.registrationConfirmed === true;
+  const next = safeReturnPath(params.get('next'));
+  const loginPath = next ? `/login?next=${encodeURIComponent(next)}` : '/login';
 
   useEffect(() => {
-    if (loading || busy || !session) return;
+    if (confirmationReturn || loading || busy || !session) return;
     if (onboardingError) {
       navigate('/completar-registro', { replace: true });
       return;
     }
-    const params = new URLSearchParams(location.search);
-    const next = safeReturnPath(params.get('next'));
     navigate(next ?? '/portal', { replace: true });
-  }, [busy, loading, location.search, navigate, onboardingError, session]);
+  }, [busy, confirmationReturn, loading, navigate, next, onboardingError, session]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,8 +64,6 @@ export default function LoginPage() {
     setBusy(true);
     try {
       const result = await signIn(emailVal, password);
-      const params = new URLSearchParams(location.search);
-      const next = safeReturnPath(params.get('next'));
       if (result.needsProfile) {
         navigate(
           `/completar-perfil${next ? `?next=${encodeURIComponent(next)}` : ''}`,
@@ -86,6 +88,18 @@ export default function LoginPage() {
     }
   }
 
+  if (confirmationReturn && !confirmationError && (loading || session?.user.email_confirmed_at)) {
+    return <AuthLayout>
+      <div className="auth-card">
+        <div className="auth-card-head" role="status">
+          <h1>{loading ? 'Verificando correo…' : 'Correo confirmado'}</h1>
+          {!loading && <p>Ya puedes volver a la pestaña donde empezaste tu registro.</p>}
+        </div>
+        {!loading && <p className="auth-signup"><Link to={loginPath} replace>Continuar en esta pestaña</Link></p>}
+      </div>
+    </AuthLayout>;
+  }
+
   return (
     <AuthLayout>
       <div className="auth-card">
@@ -95,7 +109,7 @@ export default function LoginPage() {
           <p>Accede al portal de negocios de Benefy</p>
         </div>
 
-        {confirmado ? (
+        {registrationConfirmed ? (
           <div className="auth-note" role="status">
             <FontAwesomeIcon icon={faCircleCheck} />
             <p>
@@ -105,6 +119,13 @@ export default function LoginPage() {
             </p>
           </div>
         ) : null}
+
+        {confirmationReturn && (
+          <div className="auth-alert auth-alert--error" role="alert">
+            <FontAwesomeIcon icon={faCircleExclamation} />
+            <p>No se pudo comprobar el enlace. Si ya confirmaste tu correo, inicia sesión aquí.</p>
+          </div>
+        )}
 
         {alert ? (
           <div className="auth-alert auth-alert--error" role="alert">

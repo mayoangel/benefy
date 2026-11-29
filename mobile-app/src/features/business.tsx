@@ -1,11 +1,14 @@
 import { createThemedStyles, useBenefyTheme } from '../theme';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useSegments } from 'expo-router';
 import * as Crypto from 'expo-crypto';
-import { useDeferredValue, useState } from 'react';
-import { Alert, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useDeferredValue, useState } from 'react';
+import { Alert, Image, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BusinessMark } from '../components/BusinessMark';
+import { CouponCatalogCard } from '../components/CouponCatalogCard';
+import { CouponDetailPanel } from '../components/CouponDetailPanel';
+import { responsiveStyles, useWideLayout } from '../components/responsive';
 import HomeDashboard, { type HomeBusiness } from '../components/HomeDashboard';
 import { useAuth } from '../auth/AuthContext';
 import {
@@ -16,7 +19,7 @@ import {
   useNotificacionesQuery,
   usePerfilQuery,
 } from './queries';
-import type { NegocioDirectorio } from '../lib/api';
+import type { NegocioDirectorio, RecompensaCatalogo } from '../lib/api';
 import { ApiError } from '../lib/api';
 import { estadoRecompensa } from '../lib/loyalty';
 import { Button, Card, Copy, Heading, Notice, Screen, Skeleton, useUiStyles } from './ui';
@@ -69,25 +72,25 @@ export function HomeScreen() {
   const readyRewards = businesses.filter(item => item.listo).length;
 
   if (perfil.isLoading || billetera.isLoading) {
-    return <Screen title="Benefy" tabs><Skeleton /></Screen>;
+    return <Screen title="Benefy" tabs expanded headerLeading={<BenefyHeaderLogo />}><Skeleton /></Screen>;
   }
 
   if (perfil.isError || billetera.isError) {
-    return <Screen title="Benefy" tabs>
+    return <Screen title="Benefy" tabs expanded headerLeading={<BenefyHeaderLogo />}>
       <Notice title="No se pudo cargar tu cuenta" message="Revisa tu conexión e intenta de nuevo."
         retry={() => { void perfil.refetch(); void billetera.refetch(); }} />
     </Screen>;
   }
 
-  return <Screen title="Benefy" tabs headerActions={<>
+  return <Screen title="Benefy" tabs expanded headerLeading={<BenefyHeaderLogo />} headerActions={<>
+    <Pressable accessibilityRole="button" accessibilityLabel="Historial de movimientos"
+      onPress={() => router.navigate('/(tabs)/(home)/history')} style={({ pressed }) => [homeStyles.headerButton, pressed && styles.dim]}>
+      <MaterialIcons name="history" size={22} color={colors.navy} />
+    </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={`Notificaciones, ${unread} sin leer`}
-      onPress={() => router.navigate('/notifications')} style={({ pressed }) => [homeStyles.headerButton, pressed && styles.dim]}>
+      onPress={() => router.navigate('/(tabs)/(home)/notifications')} style={({ pressed }) => [homeStyles.headerButton, pressed && styles.dim]}>
       <MaterialIcons name="notifications-none" size={22} color={colors.navy} />
       {unread > 0 && <View style={homeStyles.unreadDot} />}
-    </Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel="Historial de movimientos"
-      onPress={() => router.navigate('/history')} style={({ pressed }) => [homeStyles.headerButton, pressed && styles.dim]}>
-      <MaterialIcons name="history" size={22} color={colors.navy} />
     </Pressable>
   </>} scroll={{
     refreshControl: <RefreshControl refreshing={billetera.isFetching || perfil.isFetching}
@@ -100,15 +103,21 @@ export function HomeScreen() {
       businesses={businesses}
       readyRewards={readyRewards}
       onBusiness={id => router.push({ pathname: '/business/[id]', params: { id: String(id) } })}
-      onDynamics={() => router.push('/dynamics')}
-      onCoupons={() => router.push('/coupons')}
+      onDynamics={() => router.push('/(tabs)/(home)/dynamics')}
+      onCoupons={() => router.push('/(tabs)/(home)/coupons')}
       onScan={() => router.navigate('/register')}
       onExplore={() => router.push('/explore')}
     />
   </Screen>;
 }
 
+function BenefyHeaderLogo() {
+  const styles = useHomeStyles();
+  return <Image source={require('../../assets/LogoR.png')} style={styles.brandLogo} resizeMode="contain" />;
+}
+
 const useHomeStyles = createThemedStyles(colors => StyleSheet.create({
+  brandLogo: { width: 42, height: 32 },
   headerButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   unreadDot: { position: 'absolute', top: 10, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.mint },
 }));
@@ -116,6 +125,7 @@ const useHomeStyles = createThemedStyles(colors => StyleSheet.create({
 export function ExploreScreen() {
   const { colors } = useBenefyTheme();
   const styles = useUiStyles();
+  const wide = useWideLayout();
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [category, setCategory] = useState<number>();
@@ -124,7 +134,7 @@ export function ExploreScreen() {
     directorio.negocios.map(item => [item.categoria.id, item.categoria]),
   ).values());
 
-  return <Screen title="Explorar negocios" subtitle="Descubre comercios activos de Benefy" scroll={{
+  return <Screen title="Explorar negocios" subtitle="Descubre comercios activos de Benefy" expanded scroll={{
     refreshControl: <RefreshControl refreshing={directorio.isRefetching}
       onRefresh={() => void directorio.refetch()} tintColor={colors.green} colors={[colors.green]}
       progressBackgroundColor={colors.panel} />,
@@ -153,7 +163,9 @@ export function ExploreScreen() {
     {!directorio.isLoading && !directorio.isError && directorio.negocios.length === 0 &&
       <Notice title="No encontramos negocios" message="Prueba con otro término o categoría." />}
 
-    {directorio.negocios.map(negocio => <BusinessCard key={negocio.id} negocio={negocio} />)}
+    {directorio.negocios.length > 0 && <View style={wide ? responsiveStyles.grid : directoryStyles.list}>
+      {directorio.negocios.map(negocio => <BusinessCard key={negocio.id} negocio={negocio} wide={wide} />)}
+    </View>}
 
     {directorio.cargarMas && <Button label={directorio.isFetchingNextPage ? 'Cargando…' : 'Cargar más negocios'}
       disabled={directorio.isFetchingNextPage} onPress={() => void directorio.cargarMas?.()} />}
@@ -162,12 +174,16 @@ export function ExploreScreen() {
   </Screen>;
 }
 
-function BusinessCard({ negocio }: { negocio: NegocioDirectorio }) {
+const directoryStyles = StyleSheet.create({
+  list: { gap: 14 },
+});
+
+function BusinessCard({ negocio, wide }: { negocio: NegocioDirectorio; wide: boolean }) {
   const styles = useUiStyles();
   return <Pressable accessibilityRole="button" accessibilityHint="Abre el detalle del negocio"
     accessibilityLabel={`${negocio.nombre}, ${negocio.categoria.nombre}`}
     onPress={() => router.push({ pathname: '/business/[id]', params: { id: String(negocio.id) } })}
-    style={({ pressed }) => [styles.card, pressed && styles.dim]}>
+    style={({ pressed }) => [styles.card, wide && responsiveStyles.gridItem, pressed && styles.dim]}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       <BusinessMark nombre={negocio.nombre} logoUrl={negocio.logo_url} size={52} />
       <View style={styles.flex}>
@@ -222,7 +238,7 @@ export function BusinessScreen() {
         {recompensa.titulo} · {recompensa.costo_desbloqueo} pts
       </Copy>)}
       <Button label="Ver tienda de cupones" icon="redeem"
-        onPress={() => router.push({ pathname: '/shop/[id]', params: { id: String(negocio.id) } })} />
+        onPress={() => router.push({ pathname: '/(tabs)/(home)/shop/[id]', params: { id: String(negocio.id) } })} />
       <Button label="Beneficios con aliados" kind="quiet" icon="handshake"
         onPress={() => router.push({ pathname: '/business-allies/[id]', params: { id: String(negocio.id) } })} />
       <Button label="Mis cupones de este negocio" kind="quiet" icon="confirmation-number"
@@ -242,63 +258,56 @@ export function BusinessAlliesScreen() {
 function RewardCatalog({ alliesOnly = false }: { alliesOnly?: boolean }) {
   const { colors } = useBenefyTheme();
   const styles = useUiStyles();
+  const wide = useWideLayout();
+  const [selection, setSelection] = useState<{ businessId: number; reward: RecompensaCatalogo }>();
+  const closeCoupon = useCallback(() => setSelection(undefined), []);
   const params = useLocalSearchParams<{ id?: string }>();
   const negocioId = Number(params.id);
   const catalogo = useCatalogoQuery(Number.isFinite(negocioId) ? negocioId : undefined);
   const billetera = useBilleteraQuery();
   const puntos = billetera.data?.saldos.find(item => item.negocio === negocioId)?.saldo_actual ?? 0;
   const items = (catalogo.data?.recompensas ?? []).filter(item => !alliesOnly || item.es_alianza);
+  const selected = selection?.businessId === negocioId
+    ? items.find(item => item.id === selection.reward.id) ?? selection.reward
+    : undefined;
 
   if (catalogo.isLoading || billetera.isLoading) return <Screen title="Tienda de cupones"><Skeleton /></Screen>;
-  if (catalogo.isError) return <Screen title="Tienda de cupones">
-    <Notice title="No se pudo cargar la tienda" retry={() => void catalogo.refetch()} />
+  if (catalogo.isError || billetera.isError) return <Screen title="Tienda de cupones">
+    <Notice title="No se pudo cargar la tienda" retry={() => { void catalogo.refetch(); void billetera.refetch(); }} />
   </Screen>;
   const negocio = catalogo.data?.negocio;
-  return <Screen title={alliesOnly ? 'Beneficios con aliados' : 'Tienda de cupones'} subtitle={negocio?.nombre}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.brand,
-      padding: 16, borderRadius: 18 }}>
-      <MaterialIcons name="account-balance-wallet" size={24} color={colors.mint} />
-      <View style={styles.flex}>
-        <Copy>Saldo disponible</Copy>
-        <Text style={{ color: colors.onBrand, fontSize: 26, fontWeight: '800' }}>{puntos} pts</Text>
-      </View>
-    </View>
-    {items.length === 0 && <Notice title={alliesOnly ? 'No hay beneficios de alianza activos' : 'No hay recompensas disponibles'} />}
-    {items.map(item => {
-      const status = estadoRecompensa(item, puntos);
-      const disponible = status === 'Disponible';
-      return <Pressable key={item.id} accessibilityRole="button"
-        accessibilityLabel={`${item.titulo}, ${item.costo_desbloqueo} puntos, ${status}`}
-        onPress={() => router.push({ pathname: '/reward/[id]', params: { id: String(item.id), negocio: String(negocioId) } })}
-        style={({ pressed }) => [styles.card, pressed && styles.dim]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <BusinessMark nombre={item.negocio_nombre || negocio?.nombre || 'Benefy'} logoUrl={item.negocio_logo_url} size={44} />
+  return <View style={styles.flex}>
+    <View style={styles.flex} accessibilityElementsHidden={!!selected}
+      importantForAccessibility={selected ? 'no-hide-descendants' : 'auto'}>
+      <Screen title={alliesOnly ? 'Beneficios con aliados' : 'Tienda de cupones'} subtitle={negocio?.nombre} expanded>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.brand,
+          padding: 16, borderRadius: 18 }}>
+          <MaterialIcons name="account-balance-wallet" size={24} color={colors.mint} />
           <View style={styles.flex}>
-            <Heading>{item.titulo}</Heading>
-            <Copy>{item.descripcion}</Copy>
-            {item.es_alianza && <Copy>Beneficio de alianza</Copy>}
+            <Copy>Saldo disponible</Copy>
+            <Text style={{ color: colors.onBrand, fontSize: 26, fontWeight: '800' }}>{puntos} pts</Text>
           </View>
-          <MaterialIcons name="chevron-right" size={22} color={colors.muted} />
         </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={{ color: colors.navy, fontWeight: '800', fontSize: 17 }}>{item.costo_desbloqueo} pts</Text>
-          <Text style={{ color: disponible ? colors.green : colors.muted, backgroundColor: disponible ? colors.positiveSurface : colors.subtle,
-            borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4, fontWeight: '700', fontSize: 12 }}>{status}</Text>
-        </View>
-      </Pressable>;
-    })}
-  </Screen>;
+        {items.length === 0 && <Notice title={alliesOnly ? 'No hay beneficios de alianza activos' : 'No hay recompensas disponibles'} />}
+        {items.length > 0 && <View style={wide ? responsiveStyles.grid : directoryStyles.list}>
+          {items.map(item => <CouponCatalogCard key={item.id}
+            reward={item} balance={puntos} businessName={item.negocio_nombre || negocio?.nombre || 'Benefy'}
+            bannerUrl={negocio?.banner_url} wide={wide}
+            onPress={() => setSelection({ businessId: negocioId, reward: item })} />)}
+        </View>}
+      </Screen>
+    </View>
+    {selected && <RewardDetail key={selected.id} reward={selected} puntos={puntos}
+      panel={{ wide, onClose: closeCoupon }} />}
+  </View>;
 }
 
 export function RewardScreen() {
-  const { colors } = useBenefyTheme();
   const params = useLocalSearchParams<{ id?: string; negocio?: string }>();
   const negocioId = Number(params.negocio);
   const rewardId = Number(params.id);
   const catalogo = useCatalogoQuery(Number.isFinite(negocioId) ? negocioId : undefined);
   const billetera = useBilleteraQuery();
-  const adquirir = useAdquirirCuponMutation();
-  const [error, setError] = useState('');
   const puntos = billetera.data?.saldos.find(item => item.negocio === negocioId)?.saldo_actual ?? 0;
   const reward = catalogo.data?.recompensas.find(item => item.id === rewardId);
 
@@ -308,11 +317,31 @@ export function RewardScreen() {
       <Notice title="Recompensa no disponible" retry={() => void catalogo.refetch()} />
     </Screen>;
   }
+  return <RewardDetail reward={reward} puntos={puntos} />;
+}
+
+function RewardDetail({ reward, puntos, panel }: {
+  reward: RecompensaCatalogo;
+  puntos: number;
+  panel?: { wide: boolean; onClose: () => void };
+}) {
+  const { colors } = useBenefyTheme();
+  const detailStyles = useRewardDetailStyles();
+  const segments = useSegments();
+  const adquirir = useAdquirirCuponMutation();
+  const obtained = adquirir.data?.cupon;
+  const [error, setError] = useState('');
   const status = estadoRecompensa(reward, puntos);
   const disponible = status === 'Disponible';
+  const cost = reward.costo_desbloqueo;
+  const validity = reward.vigencia_dias
+    ? `Vigencia de ${reward.vigencia_dias} días al obtenerlo`
+    : reward.fecha_expiracion
+      ? `Vigente hasta ${new Date(reward.fecha_expiracion).toLocaleDateString('es-MX')}`
+      : null;
 
   const confirmar = () => {
-    if (!disponible || adquirir.isPending) return;
+    if (obtained || !disponible || adquirir.isPending) return;
     Alert.alert(
       'Obtener cupón',
       `Gastarás ${reward.costo_desbloqueo} puntos. Tu saldo quedará en ${Math.max(0, puntos - reward.costo_desbloqueo)}.`,
@@ -323,9 +352,6 @@ export function RewardScreen() {
           adquirir.mutate(
             { recompensa: reward.id, clave: Crypto.randomUUID() },
             {
-              onSuccess: resultado => {
-                router.replace({ pathname: '/coupon/[id]', params: { id: resultado.cupon.uuid } });
-              },
               onError: err => {
                 if (err instanceof ApiError) setError(err.message);
                 else setError('No se pudo adquirir el cupón. Intenta de nuevo.');
@@ -337,22 +363,78 @@ export function RewardScreen() {
     );
   };
 
-  return <Screen title="Detalle de recompensa" footer={disponible && <View style={{ paddingHorizontal: 16,
+  const footer = (obtained || disponible || adquirir.isPending) && <View style={{ paddingHorizontal: 16,
     paddingVertical: 10, backgroundColor: colors.panel, borderTopWidth: 1, borderTopColor: colors.line }}>
-    <Button label={adquirir.isPending ? 'Adquiriendo…' : `Obtener cupón por ${reward.costo_desbloqueo} pts`}
-      icon="redeem" disabled={adquirir.isPending} onPress={confirmar} />
-  </View>}>
-    <Card>
-      <Heading>{reward.titulo}</Heading>
-      <Copy>{reward.descripcion}</Copy>
-      <Copy>{reward.costo_desbloqueo} puntos · {status}</Copy>
-      <Copy>{reward.terminos_condiciones}</Copy>
-      {reward.fecha_expiracion && <Copy>Vigente hasta {new Date(reward.fecha_expiracion).toLocaleDateString('es-MX')}</Copy>}
-      {reward.negocio_nombre && <Copy>Negocio: {reward.negocio_nombre}</Copy>}
+    {obtained ? <Button label="Ver mi cupón" icon="confirmation-number" onPress={() => {
+      panel?.onClose();
+      router.push({
+        pathname: segments.includes('(wallet)') ? '/(tabs)/(wallet)/coupons' : '/(tabs)/(home)/coupons',
+        params: { coupon: obtained.uuid },
+      });
+    }} /> : <Button label={adquirir.isPending ? 'Adquiriendo…' : `Obtener cupón por ${cost} pts`}
+      icon="redeem" disabled={adquirir.isPending} onPress={confirmar} />}
+  </View>;
+  const detail = <View style={detailStyles.content}>
+    <View style={detailStyles.hero}>
+      <View style={detailStyles.heroRow}>
+        {reward.negocio_nombre
+          ? <BusinessMark nombre={reward.negocio_nombre} logoUrl={reward.negocio_logo_url} size={44} />
+          : <MaterialIcons name="confirmation-number" size={24} color={colors.mint} />}
+        <View style={detailStyles.heroText}>
+          {reward.negocio_nombre && <Text style={detailStyles.business}>{reward.negocio_nombre}</Text>}
+          <Text accessibilityRole="header" style={detailStyles.rewardTitle}>{reward.titulo}</Text>
+        </View>
+      </View>
+      <Text style={[detailStyles.status, !obtained && !disponible && detailStyles.pendingStatus]}
+        accessibilityLiveRegion="polite">{obtained ? 'Cupón obtenido' : status}</Text>
+    </View>
+    <View style={detailStyles.metrics}>
+      <View style={detailStyles.metric}><Copy>Costo</Copy><Text style={detailStyles.value}>{cost} pts</Text></View>
+      <View style={detailStyles.metric}><Copy>Tu saldo</Copy><Text style={detailStyles.value}>{puntos} pts</Text></View>
+      {!obtained && disponible && <View style={[detailStyles.metric, detailStyles.remaining]}>
+        <Copy>Te quedarán</Copy><Text style={detailStyles.value}>{puntos - cost} pts</Text>
+      </View>}
+    </View>
+    {(!!reward.descripcion || !!validity || reward.es_alianza || !!reward.terminos_condiciones) && <Card>
+      {!!reward.descripcion && <Copy>{reward.descripcion}</Copy>}
+      {validity && <View style={detailStyles.validity}>
+        <MaterialIcons name="schedule" size={17} color={colors.green} />
+        <View style={detailStyles.heroText}><Copy>{validity}</Copy></View>
+      </View>}
       {reward.es_alianza && <Copy>Beneficio de alianza</Copy>}
-      {!disponible && <Copy>Este cupón no está disponible para adquirir en este momento.</Copy>}
-      {error !== '' && <Text accessibilityRole="alert" style={{ color: colors.dangerText }}>{error}</Text>}
-    </Card>
+      {!!reward.terminos_condiciones && <View style={detailStyles.conditions}>
+        <Heading>Condiciones</Heading>
+        <Copy>{reward.terminos_condiciones}</Copy>
+      </View>}
+    </Card>}
+    {error !== '' && <Text accessibilityRole="alert" style={detailStyles.error}>{error}</Text>}
+  </View>;
+
+  if (panel) return <CouponDetailPanel {...panel} footer={footer}>
+    {detail}
+  </CouponDetailPanel>;
+
+  return <Screen title="Detalle de recompensa" footer={footer}>
+    {detail}
     <Button label="Volver a la tienda" kind="quiet" onPress={() => router.back()} />
   </Screen>;
 }
+
+const useRewardDetailStyles = createThemedStyles(colors => StyleSheet.create({
+  content: { gap: 12 },
+  hero: { backgroundColor: colors.brand, padding: 16, borderRadius: 18, gap: 12 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroText: { flex: 1, gap: 3 },
+  business: { color: colors.mint, fontSize: 13, fontWeight: '700' },
+  rewardTitle: { color: colors.onBrand, fontSize: 22, fontWeight: '800' },
+  status: { alignSelf: 'flex-start', color: colors.onMint, backgroundColor: colors.mint, borderRadius: 12,
+    paddingHorizontal: 10, paddingVertical: 5, fontSize: 12, fontWeight: '800' },
+  pendingStatus: { color: colors.onBrand, backgroundColor: '#31516D' },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  metric: { flexGrow: 1, flexBasis: 88, backgroundColor: colors.subtle, padding: 10, borderRadius: 12, gap: 3 },
+  remaining: { backgroundColor: colors.positiveSurface },
+  value: { color: colors.navy, fontSize: 16, fontWeight: '800' },
+  validity: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  conditions: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10, gap: 4 },
+  error: { color: colors.dangerText, backgroundColor: colors.subtle, padding: 10, borderRadius: 10 },
+}));

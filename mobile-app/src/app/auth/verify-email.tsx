@@ -12,11 +12,13 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { responsiveStyles, useWideLayout } from '../../components/responsive';
 
 import { colors } from '../../constants/theme';
 import { supabase } from '../../lib/supabase';
 
 export default function VerifyEmailScreen() {
+  const wide = useWideLayout();
   const router = useRouter();
   const params = useLocalSearchParams<{ email?: string | string[] }>();
   const [email, setEmail] = useState(() =>
@@ -101,7 +103,7 @@ export default function VerifyEmailScreen() {
         style={styles.flex}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[styles.container, wide && responsiveStyles.authForm]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

@@ -1,6 +1,7 @@
 import {
   keepPreviousData,
   useInfiniteQuery,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -130,15 +131,19 @@ export function useActualizarPerfilMutation() {
 export function useAdquirirCuponMutation() {
   const { token, userId } = useToken();
   const queryClient = useQueryClient();
-  return useMutation({
+  const mutationKey = ['adquirir-cupon', userId];
+  const pendingCount = useIsMutating({ mutationKey, exact: true });
+  const mutation = useMutation({
+    mutationKey,
     mutationFn: ({ recompensa, clave }: { recompensa: number; clave: string }) =>
       adquirirCupon(recompensa, clave, token as string),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.billetera(userId) });
-      void queryClient.invalidateQueries({ queryKey: keys.cupones(userId) });
-      void queryClient.invalidateQueries({ queryKey: ['catalogo'] });
-    },
+    onSuccess: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: keys.billetera(userId) }),
+      queryClient.invalidateQueries({ queryKey: keys.cupones(userId) }),
+      queryClient.invalidateQueries({ queryKey: ['catalogo'] }),
+    ]),
   });
+  return { ...mutation, isPending: mutation.isPending || pendingCount > 0 };
 }
 
 export function useCanjearCuponMutation() {

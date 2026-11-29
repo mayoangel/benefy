@@ -87,6 +87,7 @@ export type HistoryItem = {
   detail: string;
   date: string;
   business: string;
+  points?: number;
   icon: 'storefront' | 'stars' | 'receipt-long' | 'redeem';
 };
 
@@ -112,6 +113,7 @@ export function historialItems(data: HistorialResultado): HistoryItem[] {
     items.push({
       id: `m-${movimiento.id}`,
       kind: etiquetas[movimiento.tipo] || 'Movimiento de puntos',
+      points: movimiento.cantidad,
       detail: `${movimiento.cantidad > 0 ? '+' : ''}${movimiento.cantidad} puntos${
         movimiento.descripcion ? ` · ${movimiento.descripcion}` : ''
       }`,

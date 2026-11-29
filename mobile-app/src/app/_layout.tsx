@@ -11,13 +11,6 @@ import { ScanSessionProvider } from '../features/scanSession';
 import { queryClient } from '../lib/queryClient';
 import { BenefyThemeProvider, useBenefyTheme } from '../theme';
 
-const accountRoutes = [
-  '(tabs)', 'about', 'business/[id]', 'business-allies/[id]', 'business-coupons/[id]',
-  'coupon/[id]', 'coupons', 'delete-account', 'dynamics', 'explore', 'help', 'history',
-  'legal', 'notification-settings', 'notifications', 'privacy', 'profile-edit', 'redeem/[id]',
-  'reward/[id]', 'scan/confirm', 'scan/error', 'scan/success', 'settings', 'shop/[id]',
-];
-
 function Routes() {
   const {
     session, loading, recovering, profileLoading, profileError,
@@ -64,7 +57,7 @@ function Routes() {
       <ScanSessionProvider accountId={session?.user.id}>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
           <Stack.Protected guard={signedIn}>
-            {accountRoutes.map(name => <Stack.Screen key={name} name={name} />)}
+            <Stack.Screen name="(tabs)" />
           </Stack.Protected>
           <Stack.Protected guard={!signedIn}>
             <Stack.Screen name="auth" />

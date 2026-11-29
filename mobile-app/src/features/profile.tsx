@@ -119,7 +119,7 @@ export function ProfileScreen() {
         detail="Muestra tu identificación de Benefy" onPress={() => setShowQr(true)} />
       <View style={profileStyles.divider} />
       <ProfileAction icon="history" label="Historial de movimientos"
-        detail="Consulta tus visitas y puntos" onPress={() => router.push('/history')} />
+        detail="Consulta tus visitas y puntos" onPress={() => router.push('/(tabs)/(profile)/history')} />
     </Card>
 
     <Card>
@@ -464,7 +464,7 @@ export function HelpScreen() {
     </Card>
     <Card><Heading>Consultar tus movimientos</Heading>
       <Copy>Revisa el historial para ver tus visitas, puntos y canjes.</Copy>
-      <Button label="Ver historial" icon="history" onPress={() => router.push('/history')} />
+      <Button label="Ver historial" icon="history" onPress={() => router.push('/(tabs)/(profile)/history')} />
     </Card>
   </Screen>;
 }
