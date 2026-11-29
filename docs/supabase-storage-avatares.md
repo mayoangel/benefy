@@ -25,15 +25,9 @@ primer segmento de la ruta sea `auth.uid()::text`; la actualización también
 valida el nuevo nombre con `with check`, por lo que un usuario no puede mover su
 objeto a la carpeta de otro.
 
-La lógica de políticas se validó en PostgreSQL aislado con dos identidades:
-inserción ajena, cambio de carpeta y borrado ajeno fueron rechazados; el dueño
-pudo crear y borrar su propio objeto. Esa prueba no se ejecutó contra Supabase
-remoto.
-
-> Estado de esta entrega: el SQL todavía no se aplicó al proyecto remoto porque
-> las credenciales disponibles no son propietarias de `storage.objects`. Hasta
-> aplicarlo con el SQL Editor o un rol administrador, la subida de foto falla
-> con un mensaje accionable y el resto de la app funciona normalmente.
+El SQL del repositorio es una referencia reproducible; las políticas ya fueron
+aplicadas al proyecto Supabase por el administrador. El backend no inspecciona
+ni verifica el estado remoto de las políticas.
 
 ## Convención de ruta
 
@@ -65,9 +59,14 @@ usuario ni URLs con query string.
 ```
 
 5. Django descarga como máximo 5 MB, valida el contenido real como JPEG, PNG o
-   WebP, las dimensiones y guarda la URL en `Usuario.foto_perfil`.
+   WebP y guarda la URL en `Usuario.foto_perfil`. Se permiten hasta 4096 px por
+   lado y 16 megapíxeles; se rechazan imágenes animadas.
 
 Para quitar la foto se envía `{"foto_perfil": ""}`.
+Al reemplazar o quitar un avatar, Django intenta borrar el objeto anterior
+después del commit. Solo lo borra si ningún otro perfil referencia la misma URL.
+Si Storage falla, el objeto queda disponible para que lo recoja la limpieza
+periódica de archivos huérfanos.
 
 ## Baja de cuenta
 
@@ -88,8 +87,25 @@ SUPABASE_STORAGE_ALLOWED_TYPES=image/jpeg,image/png,image/webp
 
 `SUPABASE_SERVICE_ROLE_KEY` no se usa para subir avatares desde el móvil. El
 backend sí la usa para firmar las subidas de imágenes de negocio y para la
-limpieza de Storage al eliminar una cuenta. Debe permanecer exclusivamente en
-el servidor.
+limpieza de Storage al eliminar una cuenta, reemplazar un avatar y ejecutar el
+comando de limpieza. Debe permanecer exclusivamente en el servidor.
+
+## Limpieza de archivos huérfanos
+
+Las subidas que no llegan a asociarse a un perfil pueden quedar en el bucket.
+El comando `python manage.py limpiar_imagenes_storage --dry-run` muestra
+candidatos sin borrarlos. Para ejecutar la limpieza:
+
+```shell
+python manage.py limpiar_imagenes_storage
+```
+
+Por defecto, elimina solo imágenes canónicas sin referencia en la base de datos
+y con al menos 24 horas de antigüedad. Se puede ajustar la retención con
+`--antiguedad-horas N`. Los objetos recientes o sin fecha de creación se
+conservan. Se recomienda programar el comando diariamente y revisar errores de
+Storage; las ejecuciones posteriores vuelven a intentar borrar objetos que
+sigan huérfanos.
 
 ## Errores
 
@@ -99,4 +115,5 @@ La validación de la foto responde `400` como error de campo `foto_perfil` si:
 - el objeto no existe;
 - el `Content-Type` no es una imagen permitida;
 - el tamaño es cero, supera el límite o no se puede determinar;
+- las dimensiones exceden 4096 px por lado o 16 megapíxeles, o la imagen es animada;
 - Supabase Storage no responde.

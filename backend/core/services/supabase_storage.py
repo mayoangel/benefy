@@ -3,6 +3,7 @@
 import json
 import uuid
 import warnings
+from datetime import timedelta, timezone as datetime_timezone
 from http.client import HTTPException
 from io import BytesIO
 from urllib.error import HTTPError, URLError
@@ -11,6 +12,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from PIL import Image, UnidentifiedImageError
 from django.conf import settings
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 
 class FotoPerfilInvalida(Exception):
@@ -184,6 +187,39 @@ def _validar_pertenencia(url, supabase_uid):
             'La foto debe estar en la carpeta del usuario autenticado.',
         )
     return url
+
+
+def _ruta_avatar_objeto(url, supabase_uid):
+    _validar_pertenencia(url, supabase_uid)
+    base = urlsplit(_base_publica())
+    parsed = urlsplit(url)
+    ruta = unquote(parsed.path[len(base.path):])
+    partes = ruta.split('/')
+    if (
+        len(partes) != 2
+        or partes[0] != str(supabase_uid)
+        or any(parte in ('', '.', '..') for parte in partes)
+        or partes[1].startswith('.')
+        or partes[1].rsplit('.', 1)[-1].lower() not in ('jpg', 'jpeg', 'png', 'webp')
+    ):
+        raise FotoPerfilInvalida(
+            'La ruta no corresponde a un archivo de avatar individual.',
+        )
+    return ruta
+
+
+def eliminar_avatar_objeto(url, supabase_uid, timeout=10):
+    """Elimina un único avatar, solo si pertenece al usuario indicado."""
+    ruta = _ruta_avatar_objeto(url, supabase_uid)
+    bucket = settings.SUPABASE_STORAGE_BUCKET_AVATARS
+    _solicitud(
+        'DELETE',
+        f'{settings.SUPABASE_URL}/storage/v1/object/{quote(bucket, safe="")}',
+        {'prefixes': [ruta]},
+        timeout=timeout,
+        permitir_404=True,
+    )
+    return True
 
 
 def validar_foto_perfil(url, supabase_uid):
@@ -442,3 +478,185 @@ def eliminar_imagen_negocio(url):
         permitir_404=True,
     )
     return True
+
+
+def _listar_objetos(bucket, prefix, timeout=10, page_size=100):
+    url = (
+        f'{settings.SUPABASE_URL}/storage/v1/object/list/'
+        f'{quote(bucket, safe="")}'
+    )
+    objetos = []
+    offset = 0
+    while True:
+        _, payload = _solicitud(
+            'POST',
+            url,
+            {'prefix': prefix, 'limit': page_size, 'offset': offset},
+            timeout=timeout,
+        )
+        if not isinstance(payload, list):
+            raise ErrorSupabaseStorage(
+                'Supabase Storage devolvió un listado inválido.',
+            )
+        objetos.extend(payload)
+        if len(payload) < page_size:
+            return objetos
+        offset += len(payload)
+
+
+def _nombre_relativo(objeto, prefix):
+    if not isinstance(objeto, dict):
+        return None
+    nombre = objeto.get('name')
+    if not isinstance(nombre, str) or not nombre:
+        return None
+    if nombre.startswith(f'{prefix}/'):
+        nombre = nombre[len(prefix) + 1:]
+    if '/' in nombre or nombre in ('.', '..'):
+        return None
+    return nombre
+
+
+def _fecha_creacion_objeto(objeto):
+    if not isinstance(objeto, dict):
+        return None
+    valor = objeto.get('created_at') or objeto.get('updated_at')
+    if not isinstance(valor, str):
+        return None
+    try:
+        fecha = parse_datetime(valor)
+    except ValueError:
+        return None
+    if fecha is not None and timezone.is_naive(fecha):
+        fecha = timezone.make_aware(fecha, datetime_timezone.utc)
+    return fecha
+
+
+def _url_publica(bucket, ruta):
+    return (
+        f'{settings.SUPABASE_URL}/storage/v1/object/public/'
+        f'{quote(bucket, safe="")}/{quote(ruta, safe="/")}'
+    )
+
+
+def limpiar_archivos_huerfanos(antiguedad=timedelta(hours=24), dry_run=False):
+    """Elimina imágenes antiguas de ambos buckets que no estén en la base.
+
+    Solo considera las rutas canónicas de avatares y activos de negocio. Los
+    objetos sin metadata de fecha se conservan para evitar borrados inciertos.
+    """
+    if not isinstance(antiguedad, timedelta) or antiguedad <= timedelta(0):
+        raise ValueError('La antigüedad debe ser un intervalo positivo.')
+
+    from core import models
+
+    ahora = timezone.now()
+    resultado = {
+        'revisados': 0,
+        'candidatos': 0,
+        'eliminados': 0,
+        'omitidos_recientes': 0,
+        'omitidos_sin_fecha': 0,
+        'rutas_candidatas': [],
+        'errores': [],
+    }
+
+    rutas_referenciadas = set()
+    for logo, banner in models.Negocio.objects.values_list('logo_url', 'banner_url'):
+        for url in (logo, banner):
+            if not url:
+                continue
+            ruta = _ruta_imagen_negocio(url)
+            if ruta is not None:
+                rutas_referenciadas.add(ruta[0])
+
+    usuarios = list(
+        models.Usuario.objects.exclude(supabase_uid__isnull=True)
+        .values_list('supabase_uid', 'foto_perfil'),
+    )
+    rutas_avatar_referenciadas = set()
+    for uid, foto in usuarios:
+        if not foto:
+            continue
+        try:
+            rutas_avatar_referenciadas.add(_ruta_avatar_objeto(foto, uid))
+        except FotoPerfilInvalida:
+            continue
+
+    def procesar(bucket, ruta, objeto, url, eliminar):
+        resultado['revisados'] += 1
+        if ruta in rutas_referenciadas or ruta in rutas_avatar_referenciadas:
+            return
+        fecha = _fecha_creacion_objeto(objeto)
+        if fecha is None:
+            resultado['omitidos_sin_fecha'] += 1
+            return
+        if ahora - fecha < antiguedad:
+            resultado['omitidos_recientes'] += 1
+            return
+        resultado['candidatos'] += 1
+        resultado['rutas_candidatas'].append(f'{bucket}/{ruta}')
+        if dry_run:
+            return
+        try:
+            eliminar(url)
+        except (ErrorSupabaseStorage, ImagenNegocioInvalida, FotoPerfilInvalida) as exc:
+            resultado['errores'].append({
+                'ruta': f'{bucket}/{ruta}',
+                'detalle': getattr(exc, 'detalle', str(exc)),
+            })
+            return
+        resultado['eliminados'] += 1
+
+    bucket_negocios = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+    for negocio_obj in _listar_objetos(bucket_negocios, 'businesses'):
+        negocio_nombre = _nombre_relativo(negocio_obj, 'businesses')
+        if not negocio_nombre or not negocio_nombre.isdigit():
+            continue
+        negocio_prefix = f'businesses/{negocio_nombre}'
+        for tipo_obj in _listar_objetos(bucket_negocios, negocio_prefix):
+            tipo = _nombre_relativo(tipo_obj, negocio_prefix)
+            if tipo not in ('logo', 'banner'):
+                continue
+            tipo_prefix = f'{negocio_prefix}/{tipo}'
+            for imagen_obj in _listar_objetos(bucket_negocios, tipo_prefix):
+                nombre = _nombre_relativo(imagen_obj, tipo_prefix)
+                if not nombre:
+                    continue
+                ruta = f'{tipo_prefix}/{nombre}'
+                url = _url_publica(bucket_negocios, ruta)
+                ruta_validada = _ruta_imagen_negocio(url)
+                if ruta_validada is None or ruta_validada[0] != ruta:
+                    continue
+                procesar(
+                    bucket_negocios,
+                    ruta,
+                    imagen_obj,
+                    url,
+                    eliminar_imagen_negocio,
+                )
+
+    bucket_avatares = settings.SUPABASE_STORAGE_BUCKET_AVATARS
+    for uid, _ in usuarios:
+        prefijo_uid = str(uid)
+        for imagen_obj in _listar_objetos(bucket_avatares, prefijo_uid):
+            nombre = _nombre_relativo(imagen_obj, prefijo_uid)
+            if not nombre:
+                continue
+            ruta = f'{prefijo_uid}/{nombre}'
+            url = _url_publica(bucket_avatares, ruta)
+            try:
+                ruta_validada = _ruta_avatar_objeto(url, uid)
+            except FotoPerfilInvalida:
+                continue
+            procesar(
+                bucket_avatares,
+                ruta_validada,
+                imagen_obj,
+                url,
+                lambda avatar_url, avatar_uid=uid: eliminar_avatar_objeto(
+                    avatar_url, avatar_uid,
+                ),
+            )
+
+    return resultado

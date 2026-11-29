@@ -333,11 +333,14 @@ class ResourceAccessMixin:
                 raise ValidationError({'detail': str(exc)}) from None
             return serializer.instance
         imagenes_anteriores = ()
+        avatar_anterior = None
         if model is models.Negocio:
             imagenes_anteriores = (
                 serializer.instance.logo_url,
                 serializer.instance.banner_url,
             )
+        elif model is models.Usuario:
+            avatar_anterior = serializer.instance.foto_perfil
         serializer.save()
         if model is models.Negocio:
             _programar_limpieza_imagenes_negocio(
@@ -348,6 +351,12 @@ class ResourceAccessMixin:
                     serializer.instance.banner_url,
                 )
             )
+        elif (
+            model is models.Usuario
+            and avatar_anterior
+            and avatar_anterior != serializer.instance.foto_perfil
+        ):
+            programar_limpieza_avatar(serializer.instance, avatar_anterior)
         return serializer.instance
 
     def perform_destroy(self, instance):
@@ -367,12 +376,46 @@ class ResourceAccessMixin:
         imagenes = ()
         if isinstance(instance, models.Negocio):
             imagenes = (instance.logo_url, instance.banner_url)
+        if isinstance(instance, models.Usuario):
+            try:
+                with transaction.atomic():
+                    instance.delete()
+                    programar_limpieza_avatar(instance, instance.foto_perfil)
+            except ProtectedError:
+                raise ProtectedDeleteConflict() from None
+            return
         try:
             with transaction.atomic():
                 instance.delete()
                 _programar_limpieza_imagenes_negocio(imagenes)
         except ProtectedError:
             raise ProtectedDeleteConflict() from None
+
+
+def programar_limpieza_avatar(usuario, url):
+    if not url:
+        return
+    transaction.on_commit(
+        lambda: _limpiar_avatar_si_no_referenciado(
+            url, usuario.supabase_uid, usuario.pk,
+        ),
+    )
+
+
+def _limpiar_avatar_si_no_referenciado(url, supabase_uid, usuario_id):
+    from core.services import supabase_storage
+
+    if models.Usuario.objects.filter(foto_perfil=url).exclude(pk=usuario_id).exists():
+        return
+    try:
+        supabase_storage.eliminar_avatar_objeto(url, supabase_uid)
+    except supabase_storage.FotoPerfilInvalida:
+        return
+    except supabase_storage.ErrorSupabaseStorage as exc:
+        logger.error(
+            'No se pudo eliminar un avatar reemplazado de Supabase Storage: %s',
+            exc.detalle,
+        )
 
 
 def _programar_limpieza_imagenes_negocio(imagenes):

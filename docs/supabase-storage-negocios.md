@@ -47,9 +47,31 @@ El token firmado tiene una vigencia de dos horas; el rate limit para solicitar
 firmas es 20 por hora y usuario. Al reemplazar una imagen o eliminar un negocio,
 el backend intenta borrar los objetos anteriores después del commit y solo si
 ningún negocio sigue haciendo referencia a ellos. Un fallo de limpieza se
-registra en el log del backend sin revertir el cambio de base de datos. Una
-subida completada cuyo cliente nunca guarda la URL puede dejar un objeto
-huérfano; aún no hay recolector automático para esos casos.
+registra en el log del backend sin revertir el cambio de base de datos. El
+comando de limpieza periódica también vuelve a intentar eliminar objetos
+huérfanos antiguos que sigan sin referencias, incluso si pertenecen a negocios
+eliminados. Una subida completada cuyo cliente nunca guarda la URL se conserva
+durante un periodo de gracia y luego se elimina.
+
+## Limpieza de archivos huérfanos
+
+Primero inspecciona qué se eliminaría:
+
+```shell
+python manage.py limpiar_imagenes_storage --dry-run
+```
+
+La ejecución normal borra imágenes válidas en ambos buckets (`business-assets`
+y `avatars`) que no estén asociadas a ningún negocio o perfil y tengan al menos
+24 horas. La ventana evita interferir con una subida que aún no se ha asociado.
+Se puede ajustar con `--antiguedad-horas N`; objetos sin metadata de fecha se
+conservan. Programa el comando, por ejemplo, una vez al día. Si Storage rechaza
+un borrado o falla temporalmente, el comando termina con error y la siguiente
+ejecución vuelve a intentar la limpieza.
+
+La limpieza inmediata de imágenes reemplazadas/eliminadas sigue ejecutándose
+tras el commit de base de datos; el comando periódico sirve como recuperación
+de fallos y como recolector de subidas que nunca se asociaron.
 
 ## Variables
 

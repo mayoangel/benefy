@@ -1,10 +1,12 @@
 import json
+from datetime import timedelta
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from PIL import Image
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core import models
@@ -15,6 +17,7 @@ from core.tests.helpers import crear_negocio, crear_usuario
 STORAGE_SETTINGS = {
     'SUPABASE_URL': 'https://project.supabase.co',
     'SUPABASE_SERVICE_ROLE_KEY': 'service-role-test',
+    'SUPABASE_STORAGE_BUCKET_AVATARS': 'avatars',
     'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS': 'business-assets',
     'SUPABASE_STORAGE_MAX_BYTES': 5000,
     'SUPABASE_STORAGE_ALLOWED_TYPES': (
@@ -181,6 +184,110 @@ class SubidaFirmadaImagenNegocioTests(SimpleTestCase):
             {'prefixes': [url.split('/public/business-assets/', 1)[1]]},
             permitir_404=True,
         )
+
+
+@override_settings(**STORAGE_SETTINGS)
+class LimpiezaArchivosHuerfanosTests(TestCase):
+    def test_limpia_solo_imagenes_antiguas_no_referenciadas(self):
+        usuario = crear_usuario()
+        negocio = crear_negocio()
+        nombre_referenciado = f'{uuid4().hex}.png'
+        nombre_huerfano = f'{uuid4().hex}.webp'
+        nombre_reciente = f'{uuid4().hex}.jpg'
+        nombre_avatar_referenciado = 'perfil-actual.jpg'
+        nombre_avatar_huerfano = 'perfil-anterior.png'
+        fecha_antigua = (timezone.now() - timedelta(days=2)).isoformat()
+        fecha_reciente = (timezone.now() - timedelta(hours=1)).isoformat()
+        base_negocio = (
+            'https://project.supabase.co/storage/v1/object/public/'
+            'business-assets/businesses'
+        )
+        base_avatar = (
+            'https://project.supabase.co/storage/v1/object/public/avatars'
+        )
+        logo_actual = (
+            f'{base_negocio}/{negocio.pk}/logo/{nombre_referenciado}'
+        )
+        avatar_actual = (
+            f'{base_avatar}/{usuario.supabase_uid}/{nombre_avatar_referenciado}'
+        )
+        negocio.logo_url = logo_actual
+        negocio.save(update_fields=['logo_url'])
+        usuario.foto_perfil = avatar_actual
+        usuario.save(update_fields=['foto_perfil'])
+
+        prefijo_negocio = f'businesses/{negocio.pk}'
+        objetos = {
+            ('business-assets', 'businesses'): [
+                {'name': str(negocio.pk)},
+            ],
+            ('business-assets', prefijo_negocio): [
+                {'name': 'logo'},
+                {'name': 'banner'},
+            ],
+            ('business-assets', f'{prefijo_negocio}/logo'): [
+                {'name': nombre_huerfano, 'created_at': fecha_antigua},
+                {'name': nombre_referenciado, 'created_at': fecha_antigua},
+                {'name': nombre_reciente, 'created_at': fecha_reciente},
+                {'name': f'{uuid4().hex}.png'},
+            ],
+            ('business-assets', f'{prefijo_negocio}/banner'): [],
+            ('avatars', str(usuario.supabase_uid)): [
+                {
+                    'name': nombre_avatar_huerfano,
+                    'created_at': fecha_antigua,
+                },
+                {
+                    'name': nombre_avatar_referenciado,
+                    'created_at': fecha_antigua,
+                },
+            ],
+        }
+
+        def listar(bucket, prefix, **kwargs):
+            return objetos[(bucket, prefix)]
+
+        with patch.object(
+            supabase_storage, '_listar_objetos', side_effect=listar,
+        ), patch.object(
+            supabase_storage, 'eliminar_imagen_negocio',
+        ) as eliminar_negocio, patch.object(
+            supabase_storage, 'eliminar_avatar_objeto',
+        ) as eliminar_avatar:
+            resultado = supabase_storage.limpiar_archivos_huerfanos()
+
+        self.assertEqual(resultado['candidatos'], 2)
+        self.assertEqual(resultado['eliminados'], 2)
+        self.assertEqual(resultado['omitidos_recientes'], 1)
+        self.assertEqual(resultado['omitidos_sin_fecha'], 1)
+        eliminar_negocio.assert_called_once_with(
+            f'{base_negocio}/{negocio.pk}/logo/{nombre_huerfano}',
+        )
+        eliminar_avatar.assert_called_once_with(
+            f'{base_avatar}/{usuario.supabase_uid}/{nombre_avatar_huerfano}',
+            usuario.supabase_uid,
+        )
+
+    def test_dry_run_no_elimina_objetos(self):
+        usuario = crear_usuario()
+        fecha_antigua = (timezone.now() - timedelta(days=2)).isoformat()
+        objeto = {'name': 'perfil-antiguo.jpg', 'created_at': fecha_antigua}
+
+        def listar(bucket, prefix, **kwargs):
+            if bucket == 'business-assets':
+                return []
+            return [objeto]
+
+        with patch.object(
+            supabase_storage, '_listar_objetos', side_effect=listar,
+        ), patch.object(
+            supabase_storage, 'eliminar_avatar_objeto',
+        ) as eliminar:
+            resultado = supabase_storage.limpiar_archivos_huerfanos(dry_run=True)
+
+        self.assertEqual(resultado['candidatos'], 1)
+        self.assertEqual(resultado['eliminados'], 0)
+        eliminar.assert_not_called()
 
 
 @override_settings(**STORAGE_SETTINGS)

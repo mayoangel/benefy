@@ -84,6 +84,54 @@ class PerfilPropioTests(TestCase):
         self.user.refresh_from_db()
         self.assertEqual(self.user.foto_perfil, url)
 
+    def test_reemplazar_foto_limpia_avatar_anterior_despues_del_commit(self):
+        anterior = (
+            'https://project.supabase.co/storage/v1/object/public/avatars/'
+            f'{self.user.supabase_uid}/perfil-anterior.jpg'
+        )
+        nueva = (
+            'https://project.supabase.co/storage/v1/object/public/avatars/'
+            f'{self.user.supabase_uid}/perfil-nueva.webp'
+        )
+        self.user.foto_perfil = anterior
+        self.user.save(update_fields=['foto_perfil'])
+        with patch(
+            'core.services.supabase_storage.validar_foto_perfil',
+            return_value=nueva,
+        ), patch(
+            'core.services.supabase_storage.eliminar_avatar_objeto',
+        ) as eliminar:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.patch({'foto_perfil': nueva})
+
+        self.assertEqual(response.status_code, 200)
+        eliminar.assert_called_once_with(anterior, self.user.supabase_uid)
+
+    def test_avatar_anterior_se_conserva_si_otro_perfil_lo_referencia(self):
+        anterior = (
+            'https://project.supabase.co/storage/v1/object/public/avatars/'
+            f'{self.user.supabase_uid}/perfil-compartido.jpg'
+        )
+        nueva = (
+            'https://project.supabase.co/storage/v1/object/public/avatars/'
+            f'{self.user.supabase_uid}/perfil-nueva.webp'
+        )
+        self.user.foto_perfil = anterior
+        self.user.save(update_fields=['foto_perfil'])
+        self.other.foto_perfil = anterior
+        self.other.save(update_fields=['foto_perfil'])
+        with patch(
+            'core.services.supabase_storage.validar_foto_perfil',
+            return_value=nueva,
+        ), patch(
+            'core.services.supabase_storage.eliminar_avatar_objeto',
+        ) as eliminar:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.patch({'foto_perfil': nueva})
+
+        self.assertEqual(response.status_code, 200)
+        eliminar.assert_not_called()
+
     def test_rechaza_foto_local_o_externa(self):
         for url in (
             'file:///data/user/0/cache/foto.jpg',

@@ -88,9 +88,12 @@ identidad de Supabase y es de solo lectura en el MVP. Enviar `correo`, `rol`,
 `supabase_uid`, `qr_token` o `is_active` responde `400`.
 
 La foto debe ser una URL pública del bucket de avatares de Supabase Storage,
-dentro de la carpeta del `supabase_uid` autenticado. Django valida host, bucket,
-carpeta, tipo MIME y tamaño mediante una petición `HEAD`. El contrato y las
-políticas RLS están en [avatares en Supabase Storage](./supabase-storage-avatares.md).
+dentro de la carpeta del `supabase_uid` autenticado. Django descarga y valida
+los bytes reales, el MIME, el tamaño y las dimensiones antes de guardar la URL.
+Al reemplazar o quitar la foto, intenta eliminar el objeto anterior después del
+commit si ningún otro perfil lo referencia. El contrato, las políticas RLS y la
+limpieza periódica están en
+[avatares en Supabase Storage](./supabase-storage-avatares.md).
 
 ### Baja de cuenta
 
