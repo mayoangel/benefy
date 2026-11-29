@@ -2,9 +2,12 @@
 
 import json
 from http.client import HTTPMessage
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
+from uuid import uuid4
 
+from PIL import Image
 from django.test import SimpleTestCase, override_settings
 
 from core.services import supabase_admin, supabase_storage
@@ -75,24 +78,33 @@ class SupabaseStorageTests(SimpleTestCase):
         f'{uid}/perfil.jpg'
     )
 
-    def opener(self, content_type='image/jpeg', content_length='1200'):
+    def image_bytes(self, image_format='JPEG', size=(20, 20)):
+        output = BytesIO()
+        Image.new('RGB', size, color='red').save(output, format=image_format)
+        return output.getvalue()
+
+    def opener(self, content_type='image/jpeg', content_length=None, content=None):
         opener = MagicMock()
         response = MagicMock()
+        content = content if content is not None else self.image_bytes()
+        if content_length is None:
+            content_length = str(len(content))
         response.headers = {
             'Content-Type': content_type,
             'Content-Length': content_length,
         }
+        response.read.return_value = content
         opener.open.return_value.__enter__.return_value = response
         return opener
 
-    def test_valida_url_metadata_y_metodo_head(self):
+    def test_valida_contenido_real_y_metodo_get(self):
         opener = self.opener()
         with patch.object(supabase_storage, 'build_opener', return_value=opener):
             self.assertEqual(
                 supabase_storage.validar_foto_perfil(self.url, self.uid), self.url,
             )
         request = opener.open.call_args.args[0]
-        self.assertEqual(request.get_method(), 'HEAD')
+        self.assertEqual(request.get_method(), 'GET')
         self.assertEqual(request.full_url, self.url)
 
     def test_rechaza_otro_bucket_host_o_carpeta(self):
@@ -111,7 +123,6 @@ class SupabaseStorageTests(SimpleTestCase):
         casos = (
             ('text/html', '1200'),
             ('image/jpeg', '6000'),
-            ('image/jpeg', ''),
             ('image/jpeg', '0'),
         )
         for content_type, length in casos:
@@ -120,6 +131,17 @@ class SupabaseStorageTests(SimpleTestCase):
                 with patch.object(supabase_storage, 'build_opener', return_value=opener):
                     with self.assertRaises(supabase_storage.FotoPerfilInvalida):
                         supabase_storage.validar_foto_perfil(self.url, self.uid)
+
+    def test_rechaza_bytes_que_no_son_imagen_y_dimensiones_excesivas(self):
+        opener = self.opener(content=b'not an image')
+        with patch.object(supabase_storage, 'build_opener', return_value=opener):
+            with self.assertRaises(supabase_storage.FotoPerfilInvalida):
+                supabase_storage.validar_foto_perfil(self.url, self.uid)
+
+        opener = self.opener(content=self.image_bytes(size=(4097, 1)))
+        with patch.object(supabase_storage, 'build_opener', return_value=opener):
+            with self.assertRaises(supabase_storage.FotoPerfilInvalida):
+                supabase_storage.validar_foto_perfil(self.url, self.uid)
 
     def test_rechaza_objeto_inexistente(self):
         opener = self.opener()

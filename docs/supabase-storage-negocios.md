@@ -26,8 +26,9 @@ businesses/{negocio_id}/banner/{uuid}.{jpg|png|webp}
 El endpoint valida el tipo y el tamaño declarado antes de emitir la firma.
 Supabase aplica además el límite de 5 MB y la lista de MIME permitidos al
 archivo subido. Al guardar `logo_url` o `banner_url`, Django verifica que la URL
-corresponda al host, bucket, negocio y tipo esperados y hace `HEAD` para
-comprobar existencia, MIME y tamaño.
+corresponda al host, bucket, negocio y tipo esperados, descarga como máximo 5 MB
+y valida el formato real del archivo y sus dimensiones. Se aceptan JPEG, PNG y
+WebP de hasta 4096 px por lado y 16 megapíxeles; se rechazan imágenes animadas.
 
 ## Flujo API
 
@@ -38,12 +39,17 @@ comprobar existencia, MIME y tamaño.
 3. El cliente sube los bytes a Storage usando `uploadToSignedUrl`.
 4. El cliente envía `public_url` en
    `PATCH /api/v1/negocio/actualizar/{id}/` como `logo_url` o `banner_url`.
-5. Django comprueba el objeto y guarda la URL.
+5. Django comprueba los bytes y guarda la URL. El endpoint de creación de negocio
+   no acepta `logo_url` ni `banner_url`: primero debe existir el negocio para
+   autorizar la ruta de Storage y la propiedad.
 
 El token firmado tiene una vigencia de dos horas; el rate limit para solicitar
-firmas es 20 por hora y usuario. Si se sube el objeto pero falla el paso 4,
-queda un objeto huérfano que deberá limpiarse por una tarea de mantenimiento
-futura.
+firmas es 20 por hora y usuario. Al reemplazar una imagen o eliminar un negocio,
+el backend intenta borrar los objetos anteriores después del commit y solo si
+ningún negocio sigue haciendo referencia a ellos. Un fallo de limpieza se
+registra en el log del backend sin revertir el cambio de base de datos. Una
+subida completada cuyo cliente nunca guarda la URL puede dejar un objeto
+huérfano; aún no hay recolector automático para esos casos.
 
 ## Variables
 

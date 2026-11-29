@@ -191,13 +191,18 @@ class NegocioSerializerCreate(serializers.ModelSerializer):
             "direccion",
             "telefono",
             "correo",
-            "logo_url",
-            "banner_url",
             "slug",
             "zona_horaria",
             "status",
             "categoria",
         ]
+
+    def validate(self, attrs):
+        if {'logo_url', 'banner_url'} & set(self.initial_data):
+            raise serializers.ValidationError(
+                'Crea primero el negocio y después sube sus imágenes.',
+            )
+        return attrs
 
     def validate_nombre(self, value):
         value = value.strip()

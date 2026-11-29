@@ -1,7 +1,9 @@
 import json
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+from PIL import Image
 from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -23,6 +25,11 @@ STORAGE_SETTINGS = {
 
 @override_settings(**STORAGE_SETTINGS)
 class SubidaFirmadaImagenNegocioTests(SimpleTestCase):
+    def image_bytes(self, image_format='WEBP', size=(20, 20)):
+        output = BytesIO()
+        Image.new('RGB', size, color='blue').save(output, format=image_format)
+        return output.getvalue()
+
     def test_crea_subida_limitada_a_bucket_y_ruta_del_negocio(self):
         identificador = uuid4().hex
         response = MagicMock()
@@ -84,11 +91,13 @@ class SubidaFirmadaImagenNegocioTests(SimpleTestCase):
             'https://project.supabase.co/storage/v1/object/public/business-assets/'
             f'businesses/42/banner/{filename}'
         )
+        contenido = self.image_bytes()
         response = MagicMock()
         response.headers = {
             'Content-Type': 'image/webp',
-            'Content-Length': '1200',
+            'Content-Length': str(len(contenido)),
         }
+        response.read.return_value = contenido
         opener = MagicMock()
         opener.open.return_value.__enter__.return_value = response
 
@@ -99,7 +108,7 @@ class SubidaFirmadaImagenNegocioTests(SimpleTestCase):
             )
         self.assertEqual(
             opener.open.call_args.args[0].get_method(),
-            'HEAD',
+            'GET',
         )
 
     def test_rechaza_ruta_ajena_y_mime_que_no_coincide(self):
@@ -120,8 +129,9 @@ class SubidaFirmadaImagenNegocioTests(SimpleTestCase):
         response = MagicMock()
         response.headers = {
             'Content-Type': 'image/jpeg',
-            'Content-Length': '1200',
+            'Content-Length': '3',
         }
+        response.read.return_value = b'bad'
         opener = MagicMock()
         opener.open.return_value.__enter__.return_value = response
         url = f'{base}businesses/42/logo/{filename}'
@@ -129,12 +139,48 @@ class SubidaFirmadaImagenNegocioTests(SimpleTestCase):
             with self.assertRaises(supabase_storage.ImagenNegocioInvalida):
                 supabase_storage.validar_imagen_negocio(url, 42, 'logo')
 
+    def test_rechaza_imagen_invalida_y_dimensiones_excesivas(self):
+        base = (
+            'https://project.supabase.co/storage/v1/object/public/business-assets/'
+            f'businesses/42/logo/{uuid4().hex}.png'
+        )
+        for contenido in (
+            b'not an image',
+            self.image_bytes(image_format='PNG', size=(4097, 1)),
+        ):
+            response = MagicMock()
+            response.headers = {
+                'Content-Type': 'image/png',
+                'Content-Length': str(len(contenido)),
+            }
+            response.read.return_value = contenido
+            opener = MagicMock()
+            opener.open.return_value.__enter__.return_value = response
+            with self.subTest(length=len(contenido)):
+                with patch.object(supabase_storage, 'build_opener', return_value=opener):
+                    with self.assertRaises(supabase_storage.ImagenNegocioInvalida):
+                        supabase_storage.validar_imagen_negocio(base, 42, 'logo')
+
     @override_settings(SUPABASE_SERVICE_ROLE_KEY='')
     def test_falla_cerrado_sin_service_role(self):
         with self.assertRaises(supabase_storage.SupabaseStorageNoConfigurado):
             supabase_storage.crear_subida_firmada_negocio(
                 42, 'logo', 'image/webp', 1200,
             )
+
+    def test_elimina_unicamente_el_objeto_canonico_del_bucket_de_negocios(self):
+        url = (
+            'https://project.supabase.co/storage/v1/object/public/business-assets/'
+            f'businesses/42/banner/{uuid4().hex}.png'
+        )
+        with patch.object(supabase_storage, '_solicitud') as solicitud:
+            self.assertTrue(supabase_storage.eliminar_imagen_negocio(url))
+        solicitud.assert_called_once_with(
+            'DELETE',
+            'https://project.supabase.co/storage/v1/object/business-assets',
+            {'prefixes': [url.split('/public/business-assets/', 1)[1]]},
+            permitir_404=True,
+        )
 
 
 @override_settings(**STORAGE_SETTINGS)
@@ -269,3 +315,110 @@ class APIImagenNegocioTests(TestCase):
             format='json',
         )
         self.assertEqual(response.status_code, 400)
+
+    def test_alta_de_negocio_rechaza_urls_de_imagen(self):
+        self.client.force_authenticate(self.consumer)
+        response = self.client.post(
+            '/api/v1/negocio/crear/',
+            {
+                'nombre': 'Nuevo negocio',
+                'direccion': 'Centro',
+                'correo': 'nuevo-negocio@example.com',
+                'categoria': self.business.categoria_id,
+                'logo_url': 'https://example.com/logo.png',
+            },
+            format='json',
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            models.Negocio.objects.filter(correo='nuevo-negocio@example.com').exists(),
+        )
+
+    def test_reemplazar_imagen_programa_limpieza_despues_del_commit(self):
+        anterior = (
+            'https://project.supabase.co/storage/v1/object/public/business-assets/'
+            f'businesses/{self.business.pk}/logo/{uuid4().hex}.png'
+        )
+        nueva = (
+            'https://project.supabase.co/storage/v1/object/public/business-assets/'
+            f'businesses/{self.business.pk}/logo/{uuid4().hex}.webp'
+        )
+        self.business.logo_url = anterior
+        self.business.save(update_fields=['logo_url'])
+        self.client.force_authenticate(self.owner)
+
+        with patch(
+            'core.services.supabase_storage.validar_imagen_negocio',
+            return_value=nueva,
+        ), patch(
+            'core.services.supabase_storage.eliminar_imagen_negocio',
+        ) as eliminar:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.patch(
+                    f'/api/v1/negocio/actualizar/{self.business.pk}/',
+                    {'logo_url': nueva},
+                    format='json',
+                )
+
+        self.assertEqual(response.status_code, 200)
+        eliminar.assert_called_once_with(anterior)
+
+    def test_no_elimina_imagen_aun_referenciada_por_otro_campo(self):
+        imagen = (
+            'https://project.supabase.co/storage/v1/object/public/business-assets/'
+            f'businesses/{self.business.pk}/logo/{uuid4().hex}.png'
+        )
+        self.business.logo_url = imagen
+        self.business.banner_url = imagen
+        self.business.save(update_fields=['logo_url', 'banner_url'])
+        self.client.force_authenticate(self.owner)
+        nueva = (
+            'https://project.supabase.co/storage/v1/object/public/business-assets/'
+            f'businesses/{self.business.pk}/logo/{uuid4().hex}.webp'
+        )
+
+        with patch(
+            'core.services.supabase_storage.validar_imagen_negocio',
+            return_value=nueva,
+        ), patch(
+            'core.services.supabase_storage.eliminar_imagen_negocio',
+        ) as eliminar:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.patch(
+                    f'/api/v1/negocio/actualizar/{self.business.pk}/',
+                    {'logo_url': nueva},
+                    format='json',
+                )
+
+        self.assertEqual(response.status_code, 200)
+        eliminar.assert_not_called()
+
+    def test_eliminar_negocio_limpia_sus_imagenes_despues_del_commit(self):
+        logo = (
+            'https://project.supabase.co/storage/v1/object/public/business-assets/'
+            f'businesses/{self.business.pk}/logo/{uuid4().hex}.png'
+        )
+        banner = (
+            'https://project.supabase.co/storage/v1/object/public/business-assets/'
+            f'businesses/{self.business.pk}/banner/{uuid4().hex}.webp'
+        )
+        self.business.logo_url = logo
+        self.business.banner_url = banner
+        self.business.save(update_fields=['logo_url', 'banner_url'])
+        admin = crear_usuario(rol='admin_sistema')
+        self.client.force_authenticate(admin)
+
+        with patch(
+            'core.services.supabase_storage.eliminar_imagen_negocio',
+        ) as eliminar:
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.delete(
+                    f'/api/v1/negocio/eliminar/{self.business.pk}/',
+                )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(models.Negocio.objects.filter(pk=self.business.pk).exists())
+        self.assertCountEqual(
+            [call.args[0] for call in eliminar.call_args_list],
+            [logo, banner],
+        )

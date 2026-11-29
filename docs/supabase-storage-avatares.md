@@ -64,8 +64,8 @@ usuario ni URLs con query string.
 {"foto_perfil":"https://<proyecto>.supabase.co/storage/v1/object/public/avatars/<uid>/perfil-uuid.jpg"}
 ```
 
-5. Django hace `HEAD` al objeto, valida `Content-Type` y `Content-Length`, y
-   guarda la URL en `Usuario.foto_perfil`.
+5. Django descarga como máximo 5 MB, valida el contenido real como JPEG, PNG o
+   WebP, las dimensiones y guarda la URL en `Usuario.foto_perfil`.
 
 Para quitar la foto se envía `{"foto_perfil": ""}`.
 

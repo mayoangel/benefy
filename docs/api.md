@@ -201,14 +201,19 @@ La respuesta incluye `bucket`, `path`, `token`, `public_url`, `content_type`,
 `supabase.storage.from(bucket).uploadToSignedUrl(path, token, archivo,
 {contentType, upsert: false})`. Luego debe guardar `public_url` en el campo
 correspondiente mediante `PATCH /api/v1/negocio/actualizar/{id}/`.
+La creación inicial del negocio no acepta `logo_url` ni `banner_url`; se debe
+crear primero el negocio y solicitar la firma usando su ID.
 
 La firma se crea únicamente después de verificar que el usuario puede
 administrar el negocio. Los permisos de subida directa a ese bucket no se
 conceden a `anon` ni a todos los usuarios `authenticated`; consulta
 [imágenes de negocio en Supabase Storage](./supabase-storage-negocios.md).
 Formatos permitidos, tamaño máximo y vigencia se devuelven en la respuesta; el
-backend vuelve a verificar host, ruta, tipo y tamaño del objeto al guardar la
-URL. El límite de solicitudes predeterminado es 20 por hora y usuario.
+backend vuelve a verificar host, ruta, contenido real, tipo, tamaño y
+dimensiones (hasta 4096 px por lado y 16 megapíxeles) al guardar la URL. Al
+reemplazar o borrar imágenes, la limpieza se ejecuta tras el commit y conserva
+cualquier objeto todavía referenciado. El límite de solicitudes predeterminado
+es 20 por hora y usuario.
 
 ## Operaciones del portal
 

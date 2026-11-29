@@ -1,5 +1,7 @@
 """Alcance de consultas y autorización de escrituras del CRUD existente."""
 
+import logging
+
 from django.db import transaction
 from django.db.models import F, Q
 from django.db.models.deletion import ProtectedError
@@ -7,6 +9,8 @@ from rest_framework.exceptions import APIException, PermissionDenied, Validation
 
 from core import models, permissions
 from core.services import membresias, planes
+
+logger = logging.getLogger('benefy.storage')
 
 
 class ProtectedDeleteConflict(APIException):
@@ -328,7 +332,22 @@ class ResourceAccessMixin:
             except membresias.ErrorMembresia as exc:
                 raise ValidationError({'detail': str(exc)}) from None
             return serializer.instance
+        imagenes_anteriores = ()
+        if model is models.Negocio:
+            imagenes_anteriores = (
+                serializer.instance.logo_url,
+                serializer.instance.banner_url,
+            )
         serializer.save()
+        if model is models.Negocio:
+            _programar_limpieza_imagenes_negocio(
+                imagen
+                for imagen in imagenes_anteriores
+                if imagen and imagen not in (
+                    serializer.instance.logo_url,
+                    serializer.instance.banner_url,
+                )
+            )
         return serializer.instance
 
     def perform_destroy(self, instance):
@@ -345,7 +364,36 @@ class ResourceAccessMixin:
             except membresias.ErrorMembresia as exc:
                 raise ValidationError({'detail': str(exc)}) from None
             return
+        imagenes = ()
+        if isinstance(instance, models.Negocio):
+            imagenes = (instance.logo_url, instance.banner_url)
         try:
-            instance.delete()
+            with transaction.atomic():
+                instance.delete()
+                _programar_limpieza_imagenes_negocio(imagenes)
         except ProtectedError:
             raise ProtectedDeleteConflict() from None
+
+
+def _programar_limpieza_imagenes_negocio(imagenes):
+    for imagen in set(imagenes):
+        if imagen:
+            transaction.on_commit(
+                lambda url=imagen: _limpiar_imagen_negocio_si_no_referenciada(url),
+            )
+
+
+def _limpiar_imagen_negocio_si_no_referenciada(url):
+    from core.services import supabase_storage
+
+    if models.Negocio.objects.filter(Q(logo_url=url) | Q(banner_url=url)).exists():
+        return
+    try:
+        supabase_storage.eliminar_imagen_negocio(url)
+    except supabase_storage.ImagenNegocioInvalida:
+        return
+    except supabase_storage.ErrorSupabaseStorage as exc:
+        logger.error(
+            'No se pudo eliminar una imagen reemplazada de Supabase Storage: %s',
+            exc.detalle,
+        )

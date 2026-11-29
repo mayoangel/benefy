@@ -2,11 +2,14 @@
 
 import json
 import uuid
+import warnings
 from http.client import HTTPException
+from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from PIL import Image, UnidentifiedImageError
 from django.conf import settings
 
 
@@ -184,49 +187,13 @@ def _validar_pertenencia(url, supabase_uid):
 
 
 def validar_foto_perfil(url, supabase_uid):
-    """Valida URL, pertenencia, tipo y tamaño del objeto en Supabase Storage.
+    """Valida URL, pertenencia y contenido real del objeto en Supabase Storage.
 
     El bucket debe ser de lectura pública y escritura restringida por RLS. La
-    comprobación HEAD confirma que el objeto existe y que su metadata declarada
-    corresponde a una imagen permitida.
+    descarga está acotada al tamaño máximo y valida formato y dimensiones.
     """
     url = _validar_pertenencia(url, supabase_uid)
-    request = Request(
-        url,
-        method='HEAD',
-        headers={'Accept': 'image/*', 'User-Agent': 'Benefy/1.0'},
-    )
-    try:
-        with build_opener(NoRedirects()).open(request, timeout=5) as response:
-            content_type = (response.headers.get('Content-Type') or '').split(';', 1)[0].strip().lower()
-            content_length = response.headers.get('Content-Length')
-    except HTTPError as error:
-        if error.code == 404:
-            raise FotoPerfilInvalida(
-                'La foto no existe en Supabase Storage.',
-            ) from None
-        raise FotoPerfilInvalida(
-            'No se pudo verificar la foto en Supabase Storage.',
-        ) from None
-    except (URLError, TimeoutError, OSError, ValueError, HTTPException):
-        raise FotoPerfilInvalida(
-            'No se pudo verificar la foto en Supabase Storage.',
-        ) from None
-
-    if content_type not in settings.SUPABASE_STORAGE_ALLOWED_TYPES:
-        raise FotoPerfilInvalida(
-            'La foto debe ser JPEG, PNG o WebP.',
-        )
-    try:
-        tamano = int(content_length or '')
-    except (TypeError, ValueError):
-        raise FotoPerfilInvalida(
-            'No se pudo determinar el tamaño de la foto.',
-        ) from None
-    if tamano <= 0 or tamano > settings.SUPABASE_STORAGE_MAX_BYTES:
-        raise FotoPerfilInvalida(
-            'La foto excede el tamaño máximo permitido.',
-        )
+    _validar_bytes_imagen(url, FotoPerfilInvalida)
     return url
 
 
@@ -235,6 +202,146 @@ _EXTENSIONES_IMAGEN = {
     'image/png': 'png',
     'image/webp': 'webp',
 }
+_FORMATOS_IMAGEN = {
+    'JPEG': 'image/jpeg',
+    'PNG': 'image/png',
+    'WEBP': 'image/webp',
+}
+_IMAGEN_MAX_LADO = 4096
+_IMAGEN_MAX_PIXELES = 16_777_216
+
+
+def _validar_bytes_imagen(url, error_cls, content_type_esperado=None):
+    request = Request(
+        url,
+        headers={'Accept': 'image/jpeg,image/png,image/webp', 'User-Agent': 'Benefy/1.0'},
+    )
+    try:
+        with build_opener(NoRedirects()).open(request, timeout=10) as response:
+            content_type = (
+                response.headers.get('Content-Type') or ''
+            ).split(';', 1)[0].strip().lower()
+            content_length = response.headers.get('Content-Length')
+            try:
+                tamano_declarado = int(content_length) if content_length else None
+            except ValueError:
+                raise error_cls(
+                    'No se pudo determinar el tamaño de la imagen.',
+                ) from None
+            if (
+                content_type not in settings.SUPABASE_STORAGE_ALLOWED_TYPES
+                or (
+                    content_type_esperado
+                    and content_type != content_type_esperado
+                )
+            ):
+                raise error_cls('El tipo MIME de la imagen no es válido.')
+            if tamano_declarado is not None and (
+                tamano_declarado <= 0
+                or tamano_declarado > settings.SUPABASE_STORAGE_MAX_BYTES
+            ):
+                raise error_cls('La imagen excede el tamaño máximo permitido.')
+            contenido = response.read(settings.SUPABASE_STORAGE_MAX_BYTES + 1)
+    except HTTPError as error:
+        if error.code == 404:
+            raise error_cls('La imagen no existe en Supabase Storage.') from None
+        raise error_cls(
+            'No se pudo verificar la imagen en Supabase Storage.',
+        ) from None
+    except (URLError, TimeoutError, OSError, ValueError, HTTPException):
+        raise error_cls(
+            'No se pudo verificar la imagen en Supabase Storage.',
+        ) from None
+
+    if (
+        not contenido
+        or len(contenido) > settings.SUPABASE_STORAGE_MAX_BYTES
+        or (
+            tamano_declarado is not None
+            and len(contenido) != tamano_declarado
+        )
+    ):
+        raise error_cls('La imagen excede el tamaño máximo permitido.')
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', Image.DecompressionBombWarning)
+            with Image.open(BytesIO(contenido)) as imagen:
+                formato = imagen.format
+                ancho, alto = imagen.size
+                if (
+                    ancho <= 0
+                    or alto <= 0
+                    or ancho > _IMAGEN_MAX_LADO
+                    or alto > _IMAGEN_MAX_LADO
+                    or ancho * alto > _IMAGEN_MAX_PIXELES
+                    or getattr(imagen, 'n_frames', 1) != 1
+                ):
+                    raise error_cls(
+                        'Las dimensiones de la imagen exceden el máximo permitido '
+                        '(4096 px por lado y 16 megapíxeles).',
+                    )
+                imagen.verify()
+    except error_cls:
+        raise
+    except (
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        UnidentifiedImageError,
+        OSError,
+        SyntaxError,
+        ValueError,
+    ):
+        raise error_cls(
+            'El archivo no contiene una imagen JPEG, PNG o WebP válida.',
+        ) from None
+
+    if _FORMATOS_IMAGEN.get(formato) != content_type:
+        raise error_cls(
+            'El tipo MIME declarado no coincide con el contenido de la imagen.',
+        )
+
+
+def _ruta_imagen_negocio(url, negocio_id=None, tipo=None):
+    try:
+        bucket = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+        base = (
+            f'{settings.SUPABASE_URL}/storage/v1/object/public/'
+            f'{quote(bucket, safe="")}/'
+        )
+        base_parsed = urlsplit(base)
+        parsed = urlsplit(url)
+    except (TypeError, ValueError):
+        return None
+    if (
+        parsed.scheme != 'https'
+        or parsed.netloc != base_parsed.netloc
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.startswith(base_parsed.path)
+    ):
+        return None
+    ruta = unquote(parsed.path[len(base_parsed.path):])
+    partes = ruta.split('/')
+    if (
+        len(partes) != 4
+        or partes[0] != 'businesses'
+        or not partes[1].isdigit()
+        or (negocio_id is not None and partes[1] != str(negocio_id))
+        or (tipo is not None and partes[2] != tipo)
+        or partes[2] not in ('logo', 'banner')
+        or any(parte in ('', '.', '..') for parte in partes)
+    ):
+        return None
+    nombre_partes = partes[3].rsplit('.', 1)
+    if (
+        len(nombre_partes) != 2
+        or len(nombre_partes[0]) != 32
+        or any(caracter not in '0123456789abcdef' for caracter in nombre_partes[0])
+        or nombre_partes[1] not in ('jpg', 'png', 'webp')
+    ):
+        return None
+    return ruta, nombre_partes[1]
 
 
 def crear_subida_firmada_negocio(negocio_id, tipo, content_type, size_bytes):
@@ -301,98 +408,37 @@ def crear_subida_firmada_negocio(negocio_id, tipo, content_type, size_bytes):
 
 
 def validar_imagen_negocio(url, negocio_id, tipo):
-    """Verifica que la URL apunta al objeto público esperado y valida su metadata."""
-    if tipo not in ('logo', 'banner'):
-        raise ImagenNegocioInvalida()
+    """Valida la ruta, metadata, contenido y dimensiones de una imagen."""
     if not settings.SUPABASE_URL:
         raise ImagenNegocioInvalida(
             'La validación de imágenes de negocio no está configurada.',
         )
-
-    bucket = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
-    base = (
-        f'{settings.SUPABASE_URL}/storage/v1/object/public/'
-        f'{quote(bucket, safe="")}/'
-    )
-    base_parsed = urlsplit(base)
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme != 'https'
-        or parsed.netloc != base_parsed.netloc
-        or parsed.query
-        or parsed.fragment
-        or not parsed.path.startswith(base_parsed.path)
-    ):
+    ruta_imagen = _ruta_imagen_negocio(url, negocio_id, tipo)
+    if ruta_imagen is None:
         raise ImagenNegocioInvalida(
-            'La imagen debe pertenecer al bucket público de negocios.',
+            'La imagen debe pertenecer al bucket, negocio y tipo correspondientes.',
         )
-
-    ruta = unquote(parsed.path[len(base_parsed.path):])
-    partes = ruta.split('/')
-    if (
-        len(partes) != 4
-        or partes[0] != 'businesses'
-        or partes[1] != str(negocio_id)
-        or partes[2] != tipo
-        or '..' in partes
-    ):
-        raise ImagenNegocioInvalida(
-            'La imagen debe estar en la carpeta del negocio y tipo correspondientes.',
-        )
-
-    nombre = partes[3]
-    nombre_partes = nombre.rsplit('.', 1)
-    if (
-        len(nombre_partes) != 2
-        or len(nombre_partes[0]) != 32
-        or any(caracter not in '0123456789abcdef' for caracter in nombre_partes[0])
-        or nombre_partes[1] not in ('jpg', 'png', 'webp')
-    ):
-        raise ImagenNegocioInvalida('El nombre del objeto no es válido.')
-    mime_por_extension = {
-        extension: content_type
-        for content_type, extension in _EXTENSIONES_IMAGEN.items()
-    }
-
-    request = Request(
-        url,
-        method='HEAD',
-        headers={'Accept': 'image/*', 'User-Agent': 'Benefy/1.0'},
-    )
-    try:
-        with build_opener(NoRedirects()).open(request, timeout=5) as response:
-            content_type = (
-                response.headers.get('Content-Type') or ''
-            ).split(';', 1)[0].strip().lower()
-            content_length = response.headers.get('Content-Length')
-    except HTTPError as error:
-        if error.code == 404:
-            raise ImagenNegocioInvalida(
-                'La imagen no existe en Supabase Storage.',
-            ) from None
-        raise ImagenNegocioInvalida(
-            'No se pudo verificar la imagen en Supabase Storage.',
-        ) from None
-    except (URLError, TimeoutError, OSError, ValueError, HTTPException):
-        raise ImagenNegocioInvalida(
-            'No se pudo verificar la imagen en Supabase Storage.',
-        ) from None
-
-    if (
-        content_type not in settings.SUPABASE_STORAGE_ALLOWED_TYPES
-        or mime_por_extension[nombre_partes[1]] != content_type
-    ):
-        raise ImagenNegocioInvalida(
-            'El tipo MIME de la imagen no coincide con su extensión.',
-        )
-    try:
-        tamano = int(content_length or '')
-    except (TypeError, ValueError):
-        raise ImagenNegocioInvalida(
-            'No se pudo determinar el tamaño de la imagen.',
-        ) from None
-    if tamano <= 0 or tamano > settings.SUPABASE_STORAGE_MAX_BYTES:
-        raise ImagenNegocioInvalida(
-            'La imagen excede el tamaño máximo permitido.',
-        )
+    _, extension = ruta_imagen
+    content_type = {
+        extension: mime
+        for mime, extension in _EXTENSIONES_IMAGEN.items()
+    }[extension]
+    _validar_bytes_imagen(url, ImagenNegocioInvalida, content_type)
     return url
+
+
+def eliminar_imagen_negocio(url):
+    """Elimina un único objeto de imagen de negocio del bucket configurado."""
+    ruta = _ruta_imagen_negocio(url)
+    if ruta is None:
+        raise ImagenNegocioInvalida(
+            'La URL no corresponde a una imagen administrada por Benefy.',
+        )
+    bucket = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+    _solicitud(
+        'DELETE',
+        f'{settings.SUPABASE_URL}/storage/v1/object/{quote(bucket, safe="")}',
+        {'prefixes': [ruta[0]]},
+        permitir_404=True,
+    )
+    return True
