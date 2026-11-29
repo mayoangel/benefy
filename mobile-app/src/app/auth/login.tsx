@@ -13,11 +13,13 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { responsiveStyles, useWideLayout } from '../../components/responsive';
 
 import { colors } from '../../constants/theme';
 import { supabase } from '../../lib/supabase';
 
 export default function LoginScreen() {
+  const wide = useWideLayout();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -65,12 +67,12 @@ export default function LoginScreen() {
         style={styles.flex}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[styles.container, wide && responsiveStyles.authForm, wide && responsiveStyles.centeredAuthForm]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
           {/* Marca Benefy */}
-          <View style={styles.brandHeader}>
+          <View style={[styles.brandHeader, responsiveStyles.centeredAuthBrand]}>
             <Image
                 source={require('../../../assets/LogoR.png')}
                 style={styles.logoImage}
@@ -78,8 +80,8 @@ export default function LoginScreen() {
             <Text style={styles.logoText}>Benefy</Text>
           </View>
 
-          <Text style={styles.title}>Bienvenido de nuevo</Text>
-          <Text style={styles.subtitle}>
+          <Text style={[styles.title, responsiveStyles.centeredText]}>Bienvenido de nuevo</Text>
+          <Text style={[styles.subtitle, responsiveStyles.centeredText]}>
             Inicia sesión para acumular puntos, sellos y canjear tus recompensas.
           </Text>
 
@@ -164,7 +166,7 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  container: { flexGrow: 1, paddingHorizontal: 22, paddingTop: 32, paddingBottom: 24 },
+  container: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 22, paddingVertical: 24 },
   brandHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 28 },
   logoImage: {
     width: 50,

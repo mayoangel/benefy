@@ -4,6 +4,7 @@ import { Tabs } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { type ComponentProps } from 'react';
 
+export const unstable_settings = { anchor: '(home)' };
 
 function TabIcon({ name, focused, size }: { name: ComponentProps<typeof MaterialIcons>['name']; focused: boolean; size: number }) {
   const { colors } = useBenefyTheme();
@@ -31,19 +32,19 @@ export default function TabsLayout() {
       tabBarLabelPosition: 'below-icon',
       tabBarLabel: ({ focused, children }) => <Text style={[styles.label, focused && styles.activeLabel]}>{children}</Text>,
     }}>
-      <Tabs.Screen name="index" options={{
+      <Tabs.Screen name="(home)" options={{
         title: 'Inicio',
         tabBarIcon: ({ focused, size }) => <TabIcon name="storefront" focused={focused} size={size} />,
       }} />
-      <Tabs.Screen name="wallet" options={{
+      <Tabs.Screen name="(wallet)" options={{
         title: 'Cartera',
         tabBarIcon: ({ focused, size }) => <TabIcon name="account-balance-wallet" focused={focused} size={size} />,
       }} />
-      <Tabs.Screen name="register" options={{
+      <Tabs.Screen name="(scan)" options={{
         title: 'Escanear QR',
         tabBarIcon: ({ focused, size }) => <TabIcon name="qr-code-scanner" focused={focused} size={size} />,
       }} />
-      <Tabs.Screen name="profile" options={{
+      <Tabs.Screen name="(profile)" options={{
         title: 'Perfil',
         tabBarIcon: ({ focused, size }) => <TabIcon name="person-outline" focused={focused} size={size} />,
       }} />
