@@ -89,9 +89,12 @@ identidad de Supabase y es de solo lectura. Enviar `correo`, `rol`,
 `supabase_uid`, `qr_token` o `is_active` responde `400`.
 
 La foto debe ser una URL pública del bucket de avatares de Supabase Storage,
-dentro de la carpeta del `supabase_uid` autenticado. Django valida host, bucket,
-carpeta, tipo MIME y tamaño mediante una petición `HEAD`. El contrato y las
-políticas RLS están en [avatares en Supabase Storage](./identidad-y-cuentas.md#avatares-en-supabase-storage).
+dentro de la carpeta del `supabase_uid` autenticado. Django descarga y valida
+los bytes reales, el MIME, el tamaño y las dimensiones antes de guardar la URL.
+Al reemplazar o quitar la foto, intenta eliminar el objeto anterior después del
+commit si ningún otro perfil lo referencia. El contrato, las políticas RLS y la
+limpieza periódica están en
+[avatares en Supabase Storage](./supabase-storage-avatares.md).
 
 ### Baja de cuenta
 
@@ -184,6 +187,37 @@ permite una vez por UUID de Supabase; los reintentos devuelven el mismo negocio
 con `ya_existia: true`. Los metadatos aportan datos, nunca roles ni permisos.
 Códigos: `sin_registro_comercial`, `registro_incompleto`, `registro_invalido`,
 `perfil_requiere_vinculacion`, `correo_negocio_en_uso`.
+
+## Imágenes de negocio
+
+| Método | Ruta | Acceso |
+| --- | --- | --- |
+| POST | `/api/v1/negocios/{id}/imagenes/subida/` | Dueño del negocio o `admin_sistema`; solicita autorización de subida |
+
+La solicitud declara el tipo de imagen, el MIME y el tamaño local:
+
+```json
+{"tipo":"logo","content_type":"image/webp","size_bytes":240000}
+```
+
+La respuesta incluye `bucket`, `path`, `token`, `public_url`, `content_type`,
+`max_bytes` y `expires_in`. El cliente usa `bucket`, `path` y `token` con
+`supabase.storage.from(bucket).uploadToSignedUrl(path, token, archivo,
+{contentType, upsert: false})`. Luego debe guardar `public_url` en el campo
+correspondiente mediante `PATCH /api/v1/negocio/actualizar/{id}/`.
+La creación inicial del negocio no acepta `logo_url` ni `banner_url`; se debe
+crear primero el negocio y solicitar la firma usando su ID.
+
+La firma se crea únicamente después de verificar que el usuario puede
+administrar el negocio. Los permisos de subida directa a ese bucket no se
+conceden a `anon` ni a todos los usuarios `authenticated`; consulta
+[imágenes de negocio en Supabase Storage](./supabase-storage-negocios.md).
+Formatos permitidos, tamaño máximo y vigencia se devuelven en la respuesta; el
+backend vuelve a verificar host, ruta, contenido real, tipo, tamaño y
+dimensiones (hasta 4096 px por lado y 16 megapíxeles) al guardar la URL. Al
+reemplazar o borrar imágenes, la limpieza se ejecuta tras el commit y conserva
+cualquier objeto todavía referenciado. El límite de solicitudes predeterminado
+es 20 por hora y usuario.
 
 ## Operaciones del portal
 

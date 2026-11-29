@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core import models, permissions, serializers, throttling
-from core.access import ResourceAccessMixin
+from core.access import ResourceAccessMixin, programar_limpieza_avatar
 from core.services import cuentas
 from core.services.lealtad import cupones
 
@@ -49,6 +49,7 @@ class PerfilAPIView(APIView):
         return Response(serializers.UsuarioSerializerDetail(request.user).data)
 
     def patch(self, request):
+        avatar_anterior = request.user.foto_perfil
         serializer = serializers.UsuarioSerializerUpdate(
             request.user,
             data=request.data,
@@ -57,6 +58,11 @@ class PerfilAPIView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if (
+            avatar_anterior
+            and avatar_anterior != request.user.foto_perfil
+        ):
+            programar_limpieza_avatar(request.user, avatar_anterior)
         return Response(serializers.UsuarioSerializerDetail(request.user).data)
 
 
