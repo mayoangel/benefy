@@ -85,6 +85,15 @@ test('mobile drawer, responsive header and fonts',async({page})=>{
  await page.keyboard.press('Escape');await expect(trigger).toBeFocused();await expect(trigger).toHaveAttribute('aria-expanded','false');
  await page.setViewportSize({width:1440,height:1000});await page.goto('/portal/negocio/1');await expect(page.locator('.portal-kpi')).not.toHaveCount(0);
 });
+test('la barra superior se desplaza junto con la página',async({page})=>{
+ await page.goto('/portal/negocio/1');
+ const header=page.locator('.portal-topbar');
+ await expect(header).toBeVisible();
+ await expect(page.locator('h1')).toHaveCount(1);
+ await expect.poll(()=>header.evaluate(el=>getComputedStyle(el).position)).toBe('static');
+ await page.evaluate(()=>window.scrollTo(0,700));
+ await expect.poll(()=>header.evaluate(el=>Math.round(el.getBoundingClientRect().top))).toBeLessThan(0);
+});
 test('all owner sections and public routes load',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  for(const route of ['','clientes','visitas','canjes','cupones','puntos','tarjetas','recompensas','alianzas','equipo','sucursales']){

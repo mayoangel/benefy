@@ -8,11 +8,16 @@ de instalación, configuración y despliegue.
 | Documento | Contenido |
 | --- | --- |
 | [API](./api.md) | Rutas, permisos, payloads, errores y límites implementados |
-| [Identidad, acceso y cuentas](./identidad-y-cuentas.md) | Supabase Auth, sesión web, onboarding, roles, matriz de acceso, avatares y baja de cuenta |
-| [Reglas de lealtad](./lealtad.md) | Visitas, puntos, tarjetas, cupones y canje |
-| [Planes y facturación](./planes-y-facturacion.md) | Límites Free/Premium, suscripciones, Stripe Sandbox y Customer Portal |
-| [Operaciones](./operaciones.md) | Despliegue, variables, migraciones, respaldos, health checks y runbooks |
-| [SQL de avatares](./sql/avatars_storage.sql) | Bucket, RLS y políticas de Storage |
+| [Benef AI en el dashboard](./benef-ai-chat.md) | Proxy Django, autenticación HMAC, tools y chat React |
+| [Aplicación móvil](./movil.md) | Pantallas, endpoints, caché, configuración y verificación Expo |
+| [Reglas de lealtad](./reglas-lealtad.md) | Visitas, puntos, tarjetas, cupones y canje |
+| [Planes Free y Premium](./planes-free-premium.md) | Límites, suscripciones y cambios de plan |
+| [Desarrollo y demo](./desarrollo-demo.md) | Compose, configuración inicial, arranque local y acceso por rol |
+| [Despliegue en Railway](./despliegue-railway.md) | Imagen de producción, variables, dominio y verificación |
+| [Despliegue de Benef AI](./despliegue-benef-ai.md) | Servicio FastAPI, red privada, timeouts y health checks |
+| [Migraciones de producción](./migraciones-produccion.md) | Respaldo, aplicación, verificación y recuperación |
+| [Dataset de presentación](./demo-dataset.md) | Cuentas, negocios, respaldo e inicialización protegida |
+| [Benefy SRS.pdf](./Benefy%20SRS.pdf) | Especificación de requisitos de software, revisión 1.0 |
 
 ## Guías por componente
 

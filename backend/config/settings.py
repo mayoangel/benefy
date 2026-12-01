@@ -260,15 +260,15 @@ CSRF_COOKIE_SECURE = _env_bool('CSRF_COOKIE_SECURE', IS_PRODUCTION)
 # Auth verifica tokens en Supabase; los permisos se resuelven con los datos de Django.
 SUPABASE_URL = os.getenv('SUPABASE_URL', '').rstrip('/')
 SUPABASE_PUBLISHABLE_KEY = os.getenv('SUPABASE_PUBLISHABLE_KEY', '')
-# Clave de servidor para Admin API y URLs firmadas. Nunca se expone al cliente.
+# Clave de servidor para Admin API y Storage. Nunca se expone al cliente.
 SUPABASE_SERVICE_ROLE_KEY = os.getenv('SUPABASE_SERVICE_ROLE_KEY', '').strip()
 
 # Buckets públicos; la escritura se limita con RLS o URLs firmadas emitidas por Django.
 SUPABASE_STORAGE_BUCKET_AVATARS = os.getenv(
     'SUPABASE_STORAGE_BUCKET_AVATARS', 'avatars',
 ).strip() or 'avatars'
-SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS = os.getenv(
-    'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS', 'business-assets',
+SUPABASE_STORAGE_BUCKET_NEGOCIOS = os.getenv(
+    'SUPABASE_STORAGE_BUCKET_NEGOCIOS', 'business-assets',
 ).strip() or 'business-assets'
 SUPABASE_STORAGE_MAX_BYTES = _env_int(
     'SUPABASE_STORAGE_MAX_BYTES', 5 * 1024 * 1024,

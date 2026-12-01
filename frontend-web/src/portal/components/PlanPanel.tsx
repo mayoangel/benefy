@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 
 import { planBadgeLabel, planLabel } from '../../lib/planLabels.ts';
 import type { CaracteristicasPlan, PlanNegocio } from '../../lib/types.ts';
+import { PortalIcon } from './PortalUI.tsx';
 
 const RECURSOS: { clave: string; etiqueta: string }[] = [
   { clave: 'sucursales', etiqueta: 'Sucursales activas' },
@@ -54,15 +55,25 @@ export default function PlanPanel({
 
   return (
     <article className="portal-panel portal-plan">
-      <div className="portal-plan-head">
-        <div>
-          <span className="portal-eyebrow">Suscripción</span>
-          <h2>{planLabel(plan.plan)}</h2>
-          <p className="portal-muted">{plan.plan.descripcion}</p>
+      <div className={`portal-plan-hero${esFree ? ' is-free' : ' is-premium'}`}>
+        <div className="portal-plan-hero-heading">
+          <span className="portal-plan-emblem" aria-hidden="true">
+            <PortalIcon name="suscripcion" />
+          </span>
+          <div>
+            <span className="portal-plan-kicker">Suscripción actual</span>
+            <h2>Plan {plan.plan.nombre}</h2>
+          </div>
         </div>
-        <span className={`portal-plan-badge${esFree ? '' : ' is-premium'}`}>
-          {planBadgeLabel(plan.plan)}
+        <span className="portal-plan-status">
+          <span aria-hidden="true" />
+          Activo
         </span>
+        <p>{plan.plan.descripcion}</p>
+        <div className="portal-plan-price">
+          <strong>{esFree ? '$0' : 'Premium'}</strong>
+          <span>{esFree ? 'sin límite de tiempo' : 'plan actual'}</span>
+        </div>
       </div>
 
       {plan.excedentes.length > 0 ? (
@@ -76,6 +87,10 @@ export default function PlanPanel({
         </div>
       ) : null}
 
+      <div className="portal-plan-section-title">
+        <h3>Límites de uso</h3>
+        <span>Consumo actual</span>
+      </div>
       <div className="portal-plan-usage">
         {RECURSOS.map(({ clave, etiqueta }) => {
           const uso = plan.limites[clave];

@@ -1,6 +1,7 @@
-"""Validación y limpieza de avatares en Supabase Storage."""
+"""Operaciones de imágenes de perfil y negocio en Supabase Storage."""
 
 import json
+import re
 import uuid
 import warnings
 from datetime import timedelta, timezone as datetime_timezone
@@ -9,6 +10,7 @@ from io import BytesIO
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import uuid4
 
 from PIL import Image, UnidentifiedImageError
 from django.conf import settings
@@ -340,7 +342,11 @@ def _validar_bytes_imagen(url, error_cls, content_type_esperado=None):
 
 def _ruta_imagen_negocio(url, negocio_id=None, tipo=None):
     try:
-        bucket = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+        bucket = getattr(
+            settings,
+            'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS',
+            settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS,
+        )
         base = (
             f'{settings.SUPABASE_URL}/storage/v1/object/public/'
             f'{quote(bucket, safe="")}/'
@@ -463,18 +469,181 @@ def validar_imagen_negocio(url, negocio_id, tipo):
     return url
 
 
-def eliminar_imagen_negocio(url):
-    """Elimina un único objeto de imagen de negocio del bucket configurado."""
-    ruta = _ruta_imagen_negocio(url)
-    if ruta is None:
+def leer_imagen_negocio(archivo):
+    """Valida el contenido real de un archivo antes de subirlo."""
+    if not archivo.size or archivo.size > settings.SUPABASE_STORAGE_MAX_BYTES:
         raise ImagenNegocioInvalida(
-            'La URL no corresponde a una imagen administrada por Benefy.',
+            'La imagen debe pesar más de 0 y no exceder 5 MB.',
         )
-    bucket = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+    try:
+        contenido = archivo.read()
+    except OSError:
+        raise ImagenNegocioInvalida(
+            'No se pudo leer el archivo seleccionado.',
+        ) from None
+    if not contenido or len(contenido) > settings.SUPABASE_STORAGE_MAX_BYTES:
+        raise ImagenNegocioInvalida(
+            'La imagen debe pesar más de 0 y no exceder 5 MB.',
+        )
+
+    tipo = None
+    extension = None
+    if contenido.startswith(b'\x89PNG\r\n\x1a\n'):
+        tipo, extension = 'image/png', 'png'
+    elif contenido.startswith(b'\xff\xd8\xff'):
+        tipo, extension = 'image/jpeg', 'jpg'
+    elif (
+        len(contenido) >= 12
+        and contenido.startswith(b'RIFF')
+        and contenido[8:12] == b'WEBP'
+    ):
+        tipo, extension = 'image/webp', 'webp'
+
+    if tipo is None or tipo not in settings.SUPABASE_STORAGE_ALLOWED_TYPES:
+        raise ImagenNegocioInvalida(
+            'El archivo debe ser una imagen PNG, JPG o WebP válida.',
+        )
+    return contenido, tipo, extension
+
+
+def subir_imagen_negocio(negocio_id, campo, contenido, tipo, extension):
+    """Sube una imagen validada y devuelve su URL pública y ruta privada."""
+    if campo not in ('logo', 'banner'):
+        raise ValueError('El tipo de imagen de negocio no es válido.')
+    if not _storage_configurado():
+        raise ErrorSupabaseStorage(
+            'La carga de imágenes de negocio no está configurada en el servidor.',
+        )
+
+    bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+    ruta = f'{negocio_id}/{campo}-{uuid4().hex}.{extension}'
+    objeto = f'{quote(bucket, safe="")}/{quote(ruta, safe="/")}'
+    url = f'{settings.SUPABASE_URL}/storage/v1/object/{objeto}'
+    request = Request(
+        url,
+        data=contenido,
+        method='POST',
+        headers={
+            'Authorization': f'Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}',
+            'apikey': settings.SUPABASE_SERVICE_ROLE_KEY,
+            'Content-Type': tipo,
+            'Cache-Control': 'max-age=3600',
+            'x-upsert': 'false',
+        },
+    )
+    try:
+        with build_opener(NoRedirects()).open(request, timeout=15):
+            pass
+    except HTTPError as error:
+        raise ErrorSupabaseStorage(
+            f'Supabase Storage rechazó la imagen (HTTP {error.code}).',
+            status_code=error.code,
+        ) from None
+    except (URLError, TimeoutError, OSError, ValueError, HTTPException):
+        raise ErrorSupabaseStorage(
+            'No se pudo subir la imagen a Supabase Storage.',
+        ) from None
+
+    public_url = (
+        f'{settings.SUPABASE_URL}/storage/v1/object/public/{objeto}'
+    )
+    return public_url, ruta
+
+
+def ruta_imagen_negocio(url, negocio_id):
+    """Devuelve solo rutas de imágenes Benefy válidas del negocio indicado."""
+    if not url:
+        return None
+    ruta_firmada = _ruta_imagen_negocio(url, negocio_id)
+    if ruta_firmada is not None:
+        return ruta_firmada[0]
+    bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+    base = urlsplit(
+        f'{settings.SUPABASE_URL}/storage/v1/object/public/{quote(bucket, safe="")}/',
+    )
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme != base.scheme
+        or parsed.netloc != base.netloc
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.startswith(base.path)
+    ):
+        return None
+    ruta = unquote(parsed.path[len(base.path):])
+    if re.fullmatch(
+        rf'{negocio_id}/(?:logo|banner)-[0-9a-f]{{32}}\.(?:jpg|png|webp)',
+        ruta,
+    ):
+        return ruta
+    return None
+
+
+def _ruta_imagen_negocio_legacy(url):
+    """Reconoce rutas de negocio generadas por la carga multipart anterior."""
+    try:
+        bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+        base = (
+            f'{settings.SUPABASE_URL}/storage/v1/object/public/'
+            f'{quote(bucket, safe="")}/'
+        )
+        base_parsed = urlsplit(base)
+        parsed = urlsplit(url)
+    except (TypeError, ValueError):
+        return None
+    if (
+        parsed.scheme != 'https'
+        or parsed.netloc != base_parsed.netloc
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.startswith(base_parsed.path)
+    ):
+        return None
+    ruta = unquote(parsed.path[len(base_parsed.path):])
+    coincidencia = re.fullmatch(
+        r'(?P<negocio_id>\d+)/(?:logo|banner)-[0-9a-f]{32}\.(?:jpg|png|webp)',
+        ruta,
+    )
+    if coincidencia is None:
+        return None
+    if ruta_imagen_negocio(url, int(coincidencia.group('negocio_id'))) != ruta:
+        return None
+    return ruta
+
+
+def eliminar_imagen_negocio(ruta_o_url, negocio_id=None):
+    """Elimina solo una imagen canónica del bucket y negocio correspondientes."""
+    if negocio_id is None:
+        ruta_firmada = _ruta_imagen_negocio(ruta_o_url)
+        ruta = ruta_firmada[0] if ruta_firmada is not None else (
+            _ruta_imagen_negocio_legacy(ruta_o_url)
+        )
+        if ruta is None:
+            raise ImagenNegocioInvalida(
+                'La URL no corresponde a una imagen administrada por Benefy.',
+            )
+        bucket = (
+            settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+            if ruta_firmada is not None
+            else settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+        )
+    else:
+        ruta = ruta_o_url
+        url_publica = (
+            f'{settings.SUPABASE_URL}/storage/v1/object/public/'
+            f'{quote(settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS, safe="")}/'
+            f'{quote(ruta, safe="/")}'
+        )
+        if ruta_imagen_negocio(url_publica, negocio_id) != ruta:
+            raise ImagenNegocioInvalida(
+                'La ruta de la imagen no pertenece al negocio indicado.',
+            )
+        bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+
     _solicitud(
         'DELETE',
         f'{settings.SUPABASE_URL}/storage/v1/object/{quote(bucket, safe="")}',
-        {'prefixes': [ruta[0]]},
+        {'prefixes': [ruta]},
         permitir_404=True,
     )
     return True
@@ -540,11 +709,7 @@ def _url_publica(bucket, ruta):
 
 
 def limpiar_archivos_huerfanos(antiguedad=timedelta(hours=24), dry_run=False):
-    """Elimina imágenes antiguas de ambos buckets que no estén en la base.
-
-    Solo considera las rutas canónicas de avatares y activos de negocio. Los
-    objetos sin metadata de fecha se conservan para evitar borrados inciertos.
-    """
+    """Elimina imágenes antiguas de ambos buckets que no estén en la base."""
     if not isinstance(antiguedad, timedelta) or antiguedad <= timedelta(0):
         raise ValueError('La antigüedad debe ser un intervalo positivo.')
 

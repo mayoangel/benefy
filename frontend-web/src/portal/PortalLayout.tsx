@@ -19,7 +19,7 @@ import { PortalIcon, PortalRoleBadge } from './components/PortalUI';
 import { areaForRelativePath, areasForRole } from './navigation.ts';
 
 export default function PortalLayout() {
-  const { context, profile, signOut, session } = useAuth();
+  const { context, signOut, session } = useAuth();
   const { negocioId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -78,6 +78,7 @@ export default function PortalLayout() {
     if (!context || !id) return [];
     return context.sucursales.filter((sucursal) => sucursal.negocio === id);
   }, [context, id]);
+  const sucursalesActivas = sucursales.filter((sucursal) => sucursal.status).length;
 
   const selectedSucursal = searchParams.get('sucursal') ?? '';
   const sucursalSeleccionada = sucursales.find(
@@ -92,6 +93,13 @@ export default function PortalLayout() {
     () => areaForRelativePath(areas, relativePath),
     [areas, relativePath],
   );
+  const pageBreadcrumb = esAdmin
+    ? 'Administración global'
+    : !relativePath
+      ? 'Panel General'
+      : activeArea?.items?.find((item) => item.path === relativePath)?.label
+        ?? activeArea?.label
+        ?? 'Portal';
 
   useEffect(() => {
     if (!activeArea?.items?.length) return;
@@ -166,19 +174,6 @@ export default function PortalLayout() {
             </label>
           ) : null}
 
-          {!esAdmin && id && sucursales.length > 1 ? (
-            <label className="portal-selector" htmlFor="portal-portallayout-2">
-              <span>Sucursal</span>
-              <select id="portal-portallayout-2" name="portal-portallayout-2" value={selectedSucursal} onChange={(event) => cambiarSucursal(event.target.value)}>
-                {rol === 'dueno' ? <option value="">Todas las sucursales</option> : null}
-                {sucursales.map((sucursal) => (
-                  <option key={sucursal.id} value={sucursal.id}>
-                    {sucursal.nombre}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
         </div>
 
         <nav className="portal-nav" aria-label="Navegación del portal">
@@ -258,7 +253,7 @@ export default function PortalLayout() {
 
       {mobile && menuOpen ? <div className="portal-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" /> : null}
       <div ref={main} className="portal-main">
-        <header className="portal-topbar">
+        <header className={`portal-topbar${id ? ' is-business' : ' is-platform'}`}>
           <button
             type="button"
             ref={trigger}
@@ -270,31 +265,73 @@ export default function PortalLayout() {
           >
             <PortalIcon name="menu" />
           </button>
-          <div>
-            <strong>{esAdmin ? 'Panel de plataforma' : membresia?.negocio.nombre}</strong>
-            <span>{profile?.correo}</span>
+          <div className="portal-header-copy">
+            <nav className="portal-breadcrumbs" aria-label="Migas de pan">
+              <Link to="/">Benefy</Link>
+              <span aria-hidden="true">/</span>
+              <Link to={base}>{id ? 'Portal Negocio' : 'Plataforma'}</Link>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page">{pageBreadcrumb}</span>
+            </nav>
+            {id && !relativePath ? (
+              <h1 className="portal-topbar-title">{membresia?.negocio.nombre}</h1>
+            ) : (
+              <p className="portal-topbar-title">
+                {id ? membresia?.negocio.nombre : 'Panel de plataforma'}
+              </p>
+            )}
           </div>
-          <PortalRoleBadge className="portal-role" role={esAdmin ? 'admin_sistema' : rol} />
-          {!esAdmin && id && membresia ? (
-            <button
-              type="button"
-              ref={chatTrigger}
-              className="portal-ai-trigger"
-              aria-expanded={chatOpen}
-              aria-controls="benef-ai-panel"
-              onClick={() => setChatOpen((value) => !value)}
-            >
-              <span className="portal-ai-trigger-mark" aria-hidden="true">
-                <PortalIcon name="ia" />
+          {!esAdmin && id && sucursales.length > 1 ? (
+            <label className="portal-header-branch" htmlFor="portal-portallayout-2">
+              <span className="portal-sr-only">Sucursal</span>
+              <PortalIcon name="sucursales" />
+              <select
+                id="portal-portallayout-2"
+                name="portal-portallayout-2"
+                aria-label="Sucursal"
+                value={selectedSucursal}
+                onChange={(event) => cambiarSucursal(event.target.value)}
+              >
+                {rol === 'dueno' ? (
+                  <option value="">
+                    Todas las sucursales ({sucursalesActivas}{' '}
+                    {sucursalesActivas === 1 ? 'activa' : 'activas'})
+                  </option>
+                ) : null}
+                {sucursales.map((sucursal) => (
+                  <option key={sucursal.id} value={sucursal.id}>
+                    {sucursal.nombre}
+                  </option>
+                ))}
+              </select>
+              <PortalIcon name="chevron" />
+            </label>
+          ) : null}
+          <div className="portal-header-actions">
+            {esAdmin ? <PortalRoleBadge className="portal-role" role="admin_sistema" /> : null}
+            {!esAdmin && id && membresia ? (
+              <button
+                type="button"
+                ref={chatTrigger}
+                className="portal-ai-trigger"
+                aria-expanded={chatOpen}
+                aria-controls="benef-ai-panel"
+                onClick={() => setChatOpen((value) => !value)}
+              >
+                <span className="portal-ai-trigger-mark" aria-hidden="true">
+                  <PortalIcon name="ia" />
+                </span>
+                <span>Benef AI Insights</span>
+                <span className="portal-ai-status" aria-hidden="true" />
+              </button>
+            ) : null}
+            {!esAdmin && planNegocio ? (
+              <span className={`portal-header-plan${planNegocio.codigo === 'premium' ? ' is-premium' : ''}`}>
+                <span className="portal-header-plan-dot" aria-hidden="true" />
+                Plan {planNegocio.nombre}
               </span>
-              <span>Benef AI</span>
-            </button>
-          ) : null}
-          {!esAdmin && planNegocio ? (
-            <span className={`portal-plan-tag${planNegocio.codigo === 'premium' ? ' is-premium' : ''}`}>
-              {planLabel(planNegocio)}
-            </span>
-          ) : null}
+            ) : null}
+          </div>
         </header>
         <main className="portal-content" id="portal-title" tabIndex={-1}>
           <Outlet key={JSON.stringify([session?.user.id, id, context.membresias, context.es_admin_sistema])} />

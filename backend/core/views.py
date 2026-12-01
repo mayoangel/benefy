@@ -1,21 +1,31 @@
 """Vistas CRUD explícitas con identidad Supabase y permisos de Django."""
 
-from django.db import IntegrityError, transaction
+import logging
+
+from django.db import DatabaseError, IntegrityError, transaction
 from rest_framework import generics, status
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core import models, permissions, serializers, throttling
-from core.access import ResourceAccessMixin, programar_limpieza_avatar
-from core.services import cuentas
+from core.access import ResourceAccessMixin, authorize_write, programar_limpieza_avatar
+from core.services import cuentas, supabase_storage
 from core.services.lealtad import cupones
+
+logger = logging.getLogger(__name__)
 
 
 class ProfileConflict(APIException):
     status_code = 409
     default_detail = 'El perfil ya existe o requiere una vinculación manual. Contacta al administrador.'
+
+
+class ErrorAlmacenamientoNegocio(APIException):
+    status_code = 502
+    default_detail = 'No se pudieron guardar las imágenes del negocio.'
+    default_code = 'storage_unavailable'
 
 
 class SoloLecturaMixin:
@@ -168,6 +178,69 @@ class NegocioDetailAPIView(ResourceAccessMixin, generics.RetrieveAPIView):
 class NegocioUpdateAPIView(ResourceAccessMixin, generics.UpdateAPIView):
     queryset = models.Negocio.objects.all()
     serializer_class = serializers.NegocioSerializerUpdate
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', False)
+        negocio = self.get_object()
+        archivos = {
+            campo: request.FILES[campo]
+            for campo in ('logo', 'banner')
+            if campo in request.FILES
+        }
+        datos = request.data.copy()
+        for campo in archivos:
+            datos.pop(campo, None)
+
+        serializer = self.get_serializer(
+            negocio, data=datos, partial=partial,
+        )
+        serializer.is_valid(raise_exception=True)
+        if archivos:
+            authorize_write(
+                request.user,
+                models.Negocio,
+                serializer.validated_data,
+                negocio,
+                request.method,
+                request.data.keys(),
+            )
+
+        imagenes = {}
+        for campo, archivo in archivos.items():
+            try:
+                imagenes[campo] = supabase_storage.leer_imagen_negocio(archivo)
+            except supabase_storage.ImagenNegocioInvalida as exc:
+                raise ValidationError({campo: str(exc)}) from None
+
+        subidas = {}
+        try:
+            for campo, (contenido, tipo, extension) in imagenes.items():
+                url, ruta = supabase_storage.subir_imagen_negocio(
+                    negocio.pk, campo, contenido, tipo, extension,
+                )
+                subidas[campo] = (url, ruta)
+                serializer.validated_data[f'{campo}_url'] = url
+            self.perform_update(serializer)
+        except supabase_storage.ErrorSupabaseStorage as exc:
+            self._limpiar_subidas(subidas, negocio.pk)
+            raise ErrorAlmacenamientoNegocio(exc.detalle) from None
+        except (APIException, DatabaseError):
+            self._limpiar_subidas(subidas, negocio.pk)
+            raise
+
+        return Response(serializers.NegocioSerializerDetail(serializer.instance).data)
+
+    @staticmethod
+    def _limpiar_subidas(subidas, negocio_id):
+        for _, ruta in subidas.values():
+            try:
+                supabase_storage.eliminar_imagen_negocio(ruta, negocio_id)
+            except supabase_storage.ErrorSupabaseStorage as exc:
+                logger.warning(
+                    'No se pudo limpiar una imagen temporal del negocio %s: %s',
+                    negocio_id,
+                    exc.detalle,
+                )
 
 
 class NegocioDeleteAPIView(ResourceAccessMixin, generics.DestroyAPIView):
