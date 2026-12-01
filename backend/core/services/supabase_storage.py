@@ -51,12 +51,15 @@ def _storage_configurado():
 
 
 def _headers():
-    return {
-        'Authorization': f'Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}',
-        'apikey': settings.SUPABASE_SERVICE_ROLE_KEY,
+    key = settings.SUPABASE_SERVICE_ROLE_KEY
+    headers = {
+        'apikey': key,
         'Accept': 'application/json',
         'Content-Type': 'application/json',
     }
+    if not key.startswith('sb_secret_'):
+        headers['Authorization'] = f'Bearer {key}'
+    return headers
 
 
 def _solicitud(method, url, body=None, timeout=10, permitir_404=False):

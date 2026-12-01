@@ -262,13 +262,28 @@ export const api = {
   getBusinessDetail: (id: number) =>
     request<NegocioDetalle>(`/negocio/detalle/${id}/`),
   updateBusiness: (id: number, data: Record<string, unknown> | FormData) =>
-    request<NegocioDetalle>(
-      `/negocio/actualizar/${id}/`,
-      {
-        method: 'PATCH',
-        body: esFormData(data) ? data : JSON.stringify(data),
-      },
-    ),
+    request<NegocioDetalle>(`/negocio/actualizar/${id}/`,
+      esFormData(data) ? { method: 'PATCH', body: data } : jsonRequest('PATCH', data)),
+  async uploadBusinessImage(id: number, tipo: 'logo' | 'banner', file: File) {
+    const upload = await request<{
+      bucket: string;
+      path: string;
+      token: string;
+      content_type: string;
+      public_url: string;
+    }>(`/negocios/${id}/imagenes/subida/`, jsonBody({
+      tipo,
+      content_type: file.type,
+      size_bytes: file.size,
+    }));
+    const { error } = await supabase.storage.from(upload.bucket)
+      .uploadToSignedUrl(upload.path, upload.token, file, {
+        contentType: upload.content_type,
+        upsert: false,
+      });
+    if (error) throw new Error(`No se pudo subir la imagen (${tipo}). Intenta guardar de nuevo.`);
+    return upload.public_url;
+  },
   getBusinesses: () => request<NegocioResumen[]>('/negocios/listar/'),
   getBranches: () => request<SucursalResumen[]>('/sucursales/listar/'),
   getBranchDetail: (id: number) =>

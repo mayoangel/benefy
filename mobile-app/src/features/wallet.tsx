@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 
 import { BusinessMark } from '../components/BusinessMark';
+import { CouponBanner } from '../components/CouponBanner';
 import { CouponDetailPanel } from '../components/CouponDetailPanel';
 import { useWideLayout } from '../components/responsive';
 import { DisplayQr } from '../components/DisplayQr';
@@ -297,23 +298,24 @@ function CouponRedeemAction({ coupon, onPrepare }: { coupon: Cupon; onPrepare?: 
 }
 
 function CouponDetails({ coupon }: { coupon: Cupon }) {
-  const { colors } = useBenefyTheme();
-  const styles = useUiStyles();
   const walletStyles = useWalletStyles();
   const status = statusLabel(coupon);
-  return <View style={walletStyles.couponPanelContent}>
-    <DetailTicket title={coupon.titulo_beneficio} subtitle={businessName(coupon)} status={status} available={status === 'Disponible'}>
-      <View style={walletStyles.inline}>
-        <BusinessMark nombre={businessName(coupon)} logoUrl={coupon.negocio_logo_url} size={44} />
-        <View style={styles.flex}><Copy>{coupon.descripcion_beneficio}</Copy></View>
-      </View>
-      <View style={walletStyles.inline}>
-        <MaterialIcons name="event" size={20} color={colors.green} />
-        <View style={styles.flex}><Copy>Vigente hasta {formatDate(coupon.fecha_expiracion)}</Copy></View>
-      </View>
-      {coupon.condiciones_beneficio && <Copy>{coupon.condiciones_beneficio}</Copy>}
-    </DetailTicket>
-    <Card><Heading>Condiciones</Heading><Copy>Presenta el código en el comercio. El canje es de un solo uso y se valida en el servidor.</Copy></Card>
+  const disponible = status === 'Disponible';
+  return <View style={walletStyles.couponDetail}>
+    <CouponBanner url={coupon.negocio_banner_url} />
+    <View style={walletStyles.couponDetailHero}>
+      <Text accessibilityRole="header" style={walletStyles.couponDetailTitle}>{coupon.titulo_beneficio}</Text>
+      <Text style={[walletStyles.couponDetailStatus, (disponible || coupon.status === 'canjeado') && walletStyles.couponDetailPositive]}>
+        {status}
+      </Text>
+      {disponible && <Copy>Vigente hasta {formatDate(coupon.fecha_expiracion)}</Copy>}
+    </View>
+    {!!coupon.descripcion_beneficio && <Copy>{coupon.descripcion_beneficio}</Copy>}
+    {(!!coupon.condiciones_beneficio || disponible) && <View style={walletStyles.couponDetailConditions}>
+      <Heading>Condiciones</Heading>
+      {!!coupon.condiciones_beneficio && <Copy>{coupon.condiciones_beneficio}</Copy>}
+      {disponible && <Copy>Presenta el código en el comercio. El canje es de un solo uso y se valida en el servidor.</Copy>}
+    </View>}
   </View>;
 }
 
@@ -700,6 +702,12 @@ export function NotificationsScreen() {
 
 const useWalletStyles = createThemedStyles(colors => StyleSheet.create({
   couponPanelContent: { gap: 14 },
+  couponDetail: { gap: 24 },
+  couponDetailHero: { alignItems: 'center', gap: 6, paddingHorizontal: 12 },
+  couponDetailTitle: { color: colors.navy, fontSize: 28, fontWeight: '800', textAlign: 'center' },
+  couponDetailStatus: { color: colors.muted, fontSize: 14, fontWeight: '700' },
+  couponDetailPositive: { color: colors.green },
+  couponDetailConditions: { gap: 6, paddingHorizontal: 2 },
   qrProgress: { gap: 6 },
   qrTrack: { height: 8, backgroundColor: colors.line, borderRadius: 4, overflow: 'hidden' },
   qrFill: { height: '100%', backgroundColor: colors.green, borderRadius: 4 },

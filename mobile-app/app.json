@@ -40,8 +40,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [],
-      "package": "com.leuwux.mobileapp",
-      "googleServicesFile": "./google-services.json"
+      "package": "com.dannysthdev.benefy"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -53,9 +52,9 @@
         }
       },
       "eas": {
-        "projectId": "ef81a2c6-add3-472a-8eff-03925a0a9af7"
+        "projectId": "b3c7e586-28e6-471e-808e-c1981c48cdb1"
       }
     },
-    "owner": "leuwux"
+    "owner": "dannysthdev"
   }
 }

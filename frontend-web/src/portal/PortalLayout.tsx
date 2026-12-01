@@ -67,6 +67,7 @@ export default function PortalLayout() {
   const esAdmin = Boolean(context?.es_admin_sistema);
   const membresia = id ? membresiaDelNegocio(context, id) : null;
   const rol = membresia?.rol_comercio ?? null;
+  const logoNegocio = esAdmin ? null : membresia?.negocio.logo_url;
   const planNegocio = id
     ? context?.negocios.find((negocio) => negocio.id === id)?.plan ?? null
     : null;
@@ -273,13 +274,16 @@ export default function PortalLayout() {
               <span aria-hidden="true">/</span>
               <span aria-current="page">{pageBreadcrumb}</span>
             </nav>
-            {id && !relativePath ? (
-              <h1 className="portal-topbar-title">{membresia?.negocio.nombre}</h1>
-            ) : (
-              <p className="portal-topbar-title">
-                {id ? membresia?.negocio.nombre : 'Panel de plataforma'}
-              </p>
-            )}
+            <div className="portal-topbar-identity">
+              {logoNegocio && <img className="portal-topbar-logo" src={logoNegocio} alt="" />}
+              {id && !relativePath ? (
+                <h1 className="portal-topbar-title">{membresia?.negocio.nombre}</h1>
+              ) : (
+                <p className="portal-topbar-title">
+                  {id ? membresia?.negocio.nombre : 'Panel de plataforma'}
+                </p>
+              )}
+            </div>
           </div>
           {!esAdmin && id && sucursales.length > 1 ? (
             <label className="portal-header-branch" htmlFor="portal-portallayout-2">
