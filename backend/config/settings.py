@@ -270,6 +270,8 @@ SUPABASE_STORAGE_BUCKET_AVATARS = os.getenv(
 SUPABASE_STORAGE_BUCKET_NEGOCIOS = os.getenv(
     'SUPABASE_STORAGE_BUCKET_NEGOCIOS', 'business-assets',
 ).strip() or 'business-assets'
+# Alias histórico usado por la subida firmada y la limpieza de Storage.
+SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS = SUPABASE_STORAGE_BUCKET_NEGOCIOS
 SUPABASE_STORAGE_MAX_BYTES = _env_int(
     'SUPABASE_STORAGE_MAX_BYTES', 5 * 1024 * 1024,
 )

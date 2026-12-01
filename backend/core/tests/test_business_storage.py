@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 from PIL import Image
+from django.conf import settings
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -24,6 +25,14 @@ STORAGE_SETTINGS = {
         'image/jpeg', 'image/png', 'image/webp',
     ),
 }
+
+
+class ConfiguracionBucketsStorageTests(SimpleTestCase):
+    def test_alias_business_assets_apunta_al_bucket_de_negocios(self):
+        self.assertEqual(
+            settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS,
+            settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS,
+        )
 
 
 @override_settings(**STORAGE_SETTINGS)
