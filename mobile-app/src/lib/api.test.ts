@@ -8,7 +8,10 @@ import {
   getBilletera,
   getDirectorio,
   getPerfil,
+  eliminarDispositivoPush,
+  generarNotificacionPrueba,
   marcarNotificacionLeida,
+  registrarDispositivoPush,
 } from './api';
 
 jest.mock('./supabase', () => ({
@@ -150,6 +153,29 @@ describe('contratos de endpoints móviles', () => {
     expect(JSON.parse(ultimaLlamada()[1].body as string)).toEqual({
       confirmacion: 'Eliminar mi cuenta',
     });
+  });
+
+  it('registra y elimina el token push del dispositivo autenticado', async () => {
+    const expoPushToken = 'ExponentPushToken[token-123]';
+    await registrarDispositivoPush(expoPushToken, 'token');
+    let [url, init] = ultimaLlamada();
+    expect(url).toBe(`${API}/v1/notificaciones/dispositivo/`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ expo_push_token: expoPushToken });
+
+    await eliminarDispositivoPush(expoPushToken, 'token');
+    [url, init] = ultimaLlamada();
+    expect(url).toBe(`${API}/v1/notificaciones/dispositivo/`);
+    expect(init.method).toBe('DELETE');
+    expect(JSON.parse(init.body as string)).toEqual({ expo_push_token: expoPushToken });
+  });
+
+  it('genera una notificación de prueba para la cuenta autenticada', async () => {
+    await generarNotificacionPrueba('token');
+    const [url, init] = ultimaLlamada();
+    expect(url).toBe(`${API}/v1/mi/notificaciones/prueba/`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
   });
 
   it('expone ApiError con datos estructurados', () => {

@@ -19,6 +19,7 @@ import {
   getHistorial,
   getMisCupones,
   getNotificaciones,
+  generarNotificacionPrueba,
   marcarNotificacionLeida,
   type CanjeResultado,
   type Notificacion,
@@ -82,6 +83,17 @@ export function useNotificacionesQuery() {
     queryKey: keys.notificaciones(userId),
     queryFn: () => getNotificaciones(token as string),
     enabled: !!token,
+  });
+}
+
+export function useGenerarNotificacionPruebaMutation() {
+  const { token, userId } = useToken();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => generarNotificacionPrueba(token as string),
+    onSuccess: () => queryClient.invalidateQueries({
+      queryKey: keys.notificaciones(userId),
+    }),
   });
 }
 

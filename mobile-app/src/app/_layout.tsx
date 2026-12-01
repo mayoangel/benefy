@@ -2,13 +2,18 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../auth/AuthContext';
 import { PreferencesProvider } from '../features/preferences';
 import { ScanSessionProvider } from '../features/scanSession';
 import { queryClient } from '../lib/queryClient';
+import { queryKeys } from '../lib/queryKeys';
+import {
+  registerPushDevice,
+  usePushNotificationObserver,
+} from '../lib/pushNotifications';
 import { BenefyThemeProvider, useBenefyTheme } from '../theme';
 
 function Routes() {
@@ -19,6 +24,19 @@ function Routes() {
   const signedIn = !!session && !recovering;
   const { colors, dark } = useBenefyTheme();
   const baseTheme = dark ? DarkTheme : DefaultTheme;
+  const userId = session?.user.id;
+  const refreshNotifications = useCallback(() => {
+    if (userId) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notificaciones(userId) });
+    }
+  }, [userId]);
+  usePushNotificationObserver(refreshNotifications);
+  useEffect(() => {
+    if (!session || profileLoading || profileError) return;
+    void registerPushDevice(session.access_token).catch(error => {
+      console.warn('No se pudo sincronizar el dispositivo para notificaciones push.', error);
+    });
+  }, [session, profileLoading, profileError]);
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.panel).catch(() => {});
   }, [colors.panel]);

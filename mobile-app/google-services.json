@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "776407768337",
+    "project_id": "test01-f33af",
+    "storage_bucket": "test01-f33af.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:776407768337:android:268aced9c75358efb540b0",
+        "android_client_info": {
+          "package_name": "com.leuwux.mobileapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBOucQQGYMkkCVj-yeiGHKIfeiVG8Hok-4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

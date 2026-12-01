@@ -13,7 +13,13 @@ import { DisplayQr } from '../components/DisplayQr';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError, type Perfil } from '../lib/api';
 import { removeAvatarUrl, uploadAvatar } from '../lib/storage';
-import { useActualizarPerfilMutation, useBilleteraQuery, usePerfilQuery } from './queries';
+import { registerPushDevice } from '../lib/pushNotifications';
+import {
+  useActualizarPerfilMutation,
+  useBilleteraQuery,
+  useGenerarNotificacionPruebaMutation,
+  usePerfilQuery,
+} from './queries';
 import { notificationPermission } from './notificationPermission';
 import type { NotificationPermission } from './notificationPermission.types';
 import { notificationTypes, usePreferences } from './preferences';
@@ -476,20 +482,29 @@ export function AboutScreen() {
 export function NotificationSettingsScreen() {
   const { colors } = useBenefyTheme();
   const styles = useUiStyles();
+  const { session } = useAuth();
   const [permission, setPermission] = useState<NotificationPermission>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [testMessage, setTestMessage] = useState('');
+  const testNotification = useGenerarNotificacionPruebaMutation();
   const {
     preferences, notificationPrompted, togglePreference, markNotificationPrompted,
   } = usePreferences();
   const refresh = useCallback(async () => {
     setError('');
     try {
-      setPermission(await notificationPermission());
-    } catch {
-      setError('No se pudo consultar el permiso de notificaciones.');
+      const currentPermission = await notificationPermission();
+      setPermission(currentPermission);
+      if (currentPermission === 'granted' && session?.access_token) {
+        await registerPushDevice(session.access_token);
+      }
+    } catch (refreshError) {
+      setError(refreshError instanceof Error
+        ? refreshError.message
+        : 'No se pudo consultar el permiso de notificaciones.');
     }
-  }, []);
+  }, [session]);
   useFocusEffect(useCallback(() => {
     void refresh();
     const listener = AppState.addEventListener('change', state => {
@@ -503,11 +518,28 @@ export function NotificationSettingsScreen() {
     setPending(true);
     setError('');
     try {
-      setPermission(await notificationPermission(true));
-    } catch {
-      setError('No se pudo solicitar el permiso de notificaciones.');
+      const requestedPermission = await notificationPermission(true);
+      setPermission(requestedPermission);
+      if (requestedPermission === 'granted' && session?.access_token) {
+        await registerPushDevice(session.access_token);
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'No se pudo solicitar el permiso de notificaciones.');
     } finally {
       setPending(false);
+    }
+  };
+  const sendTestNotification = async () => {
+    setTestMessage('');
+    try {
+      await testNotification.mutateAsync();
+      setTestMessage('Prueba creada. Revisa la bandeja de Benefy y las notificaciones del teléfono.');
+    } catch (testError) {
+      setTestMessage(testError instanceof Error
+        ? testError.message
+        : 'No se pudo crear la notificación de prueba.');
     }
   };
   const openSettings = () => void Linking.openSettings().catch(() => setError('No se pudieron abrir los ajustes.'));
@@ -534,6 +566,20 @@ export function NotificationSettingsScreen() {
           onValueChange={value => togglePreference(key, value)} />
       </Row>)}
       {permission === 'granted' && <Button label="Ajustes del sistema" kind="quiet" onPress={openSettings} />}
+    </Card>}
+    {permission === 'granted' && <Card>
+      <Heading>Probar notificaciones</Heading>
+      <Copy>Genera un aviso en tu bandeja de Benefy y envíalo como push a este dispositivo.</Copy>
+      <Button
+        label={testNotification.isPending ? 'Enviando prueba…' : 'Enviar notificación de prueba'}
+        icon="notifications"
+        onPress={() => void sendTestNotification()}
+        disabled={testNotification.isPending}
+      />
+      {testMessage !== '' && <Text accessibilityRole="alert"
+        style={{ color: testMessage.startsWith('Prueba creada.') ? colors.green : colors.dangerText, fontSize: 14 }}>
+        {testMessage}
+      </Text>}
     </Card>}
   </Screen>;
 }
