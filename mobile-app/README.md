@@ -85,7 +85,7 @@ recuperación. La app se ejecuta fuera de Docker.
 | Recompensa `reward/[id]` | `POST /v1/cupones/adquirir/` | Compra idempotente con `clave_idempotencia` |
 | Mis cupones `coupons` | `GET /v1/cupones-usuario/listar/` | Cupones disponibles e historial |
 | Detalle de cupón `coupon/[id]` | `GET /v1/cupones-usuario/listar/` | Consulta por UUID |
-| Canje `redeem/[id]` | `POST /v1/cupones/{uuid}/canjear/` | Genera el token temporal de validación |
+| Canje `redeem/[id]` | `GET /v1/negocios/{id}/catalogo/`, `POST /v1/cupones/{uuid}/canjear/` | Consulta sucursales activas para elegir una y envía `sucursal` opcional al generar el token |
 | Cartera `(tabs)/wallet` | `GET /v1/mi/billetera/`, `GET /v1/cupones-usuario/listar/` | Saldos, tarjetas y cupones |
 | Mis tarjetas `dynamics` | `GET /v1/mi/billetera/` | Progreso de sellos por ciclo |
 | Historial `history` | `GET /v1/mi/historial/` | Visitas, movimientos de puntos y canjes |

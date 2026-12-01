@@ -65,6 +65,10 @@ Los contratos de API están en [api.md](./api.md).
 ## 5. Canje
 
 - El canje lo inicia el cliente desde la aplicación móvil.
+- La app obtiene las sucursales activas del catálogo del negocio; con varias exige una selección explícita antes de generar el código y con una la selecciona automáticamente.
+- Sin sucursales activas, la app avisa y permite canjear sin sucursal.
+- El canje persiste la sucursal para que los empleados y supervisores de esa sucursal lo vean y las métricas la cuenten.
+- Los errores de sucursal no consumen el cupón y permiten reintentar tras corregir la selección.
 - Antes de confirmar se muestra una advertencia de que es irreversible.
 - El cupón se consume al confirmar, no al terminar el contador.
 - No requiere confirmación digital del cajero.

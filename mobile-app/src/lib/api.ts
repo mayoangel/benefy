@@ -488,9 +488,16 @@ export function adquirirCupon(
   });
 }
 
-export function canjearCupon(uuid: string, token: string) {
+// Con una sola sucursal activa no hace falta preguntar; con varias se exige
+// elegir una y sin sucursales activas el canje continúa sin sucursal.
+export function resolverSucursalInicial(sucursales: SucursalDirectorio[]): number | undefined {
+  return sucursales.length === 1 ? sucursales[0].id : undefined;
+}
+
+export function canjearCupon(uuid: string, token: string, sucursal?: number) {
   return apiRequest<CanjeResultado>(`/v1/cupones/${uuid}/canjear/`, token, {
     method: 'POST',
+    ...(sucursal !== undefined ? { body: JSON.stringify({ sucursal }) } : {}),
   });
 }
 
