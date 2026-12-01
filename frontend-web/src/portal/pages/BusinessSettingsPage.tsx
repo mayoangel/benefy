@@ -13,6 +13,64 @@ import { PortalError, PortalLoading } from '../components/PortalState.tsx';
 import PlanPanel from '../components/PlanPanel.tsx';
 import { usePlan } from '../hooks/usePlan.ts';
 
+const tiposImagen = ['logo', 'banner'] as const;
+type TipoImagen = typeof tiposImagen[number];
+const formatosImagen = ['image/jpeg', 'image/png', 'image/webp'];
+
+function SelectorImagen({ tipo, url, archivo, onChange, onRemove }: {
+  tipo: TipoImagen;
+  url: string | null;
+  archivo?: File;
+  onChange: (file: File) => void;
+  onRemove: () => void;
+}) {
+  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!archivo) {
+      setVistaPrevia(null);
+      setError(null);
+      return;
+    }
+    const local = URL.createObjectURL(archivo);
+    setVistaPrevia(local);
+    return () => URL.revokeObjectURL(local);
+  }, [archivo]);
+
+  const imagen = vistaPrevia ?? url;
+  return (
+    <div className="portal-brand-image">
+      <label>
+        <span>{tipo === 'logo' ? 'Subir logo' : 'Subir banner'}</span>
+        <input type="file" accept={formatosImagen.join(',')}
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (!file) return;
+            if (!formatosImagen.includes(file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+              setError('Elige una imagen JPG, PNG o WebP de hasta 5 MB.');
+              return;
+            }
+            setError(null);
+            onChange(file);
+          }}
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      {archivo && <p className="portal-muted">Archivo seleccionado: {archivo.name}</p>}
+      {imagen && <img className={`portal-brand-image-${tipo}`} src={imagen} alt={`Vista previa del ${tipo}`} />}
+      {(archivo || url) && (
+        <button className="portal-button-secondary" type="button" onClick={() => {
+          setError(null);
+          onRemove();
+        }}>
+          {archivo ? 'Cancelar selección' : `Quitar ${tipo}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function firmaNegocio(negocio: NegocioDetalle) {
   return JSON.stringify({
     nombre: negocio.nombre,
@@ -40,7 +98,10 @@ export default function BusinessSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [mostrarQr, setMostrarQr] = useState(false);
-  const dirty = Boolean(negocio && original && firmaNegocio(negocio) !== firmaNegocio(original));
+  const [imagenes, setImagenes] = useState<Partial<Record<TipoImagen, File>>>({});
+  const [versionSelectores, setVersionSelectores] = useState(0);
+  const dirty = Object.keys(imagenes).length > 0
+    || Boolean(negocio && original && firmaNegocio(negocio) !== firmaNegocio(original));
   const { confirmClose } = useUnsavedChanges(dirty);
 
   const requestGuard = useRequestGuard(Number(negocioId));
@@ -53,6 +114,7 @@ export default function BusinessSettingsPage() {
       if (!vigente()) return;
       setNegocio(respuesta);
       setOriginal(respuesta);
+      setImagenes({});
     } catch (err) {
       if (!vigente()) return;
       setError(err instanceof Error ? err.message : 'No se pudo cargar el negocio.');
@@ -72,28 +134,38 @@ export default function BusinessSettingsPage() {
 
   async function guardar(event: FormEvent) {
     event.preventDefault();
-    if (!negocio) return;
+    if (!negocio || negocio.id !== id || busy) return;
+    const vigente = requestGuard();
     setBusy(true);
     setError(null);
     setOk(null);
     try {
+      const urls: Partial<Record<`${TipoImagen}_url`, string | null>> = {};
+      for (const tipo of tiposImagen) {
+        const archivo = imagenes[tipo];
+        const campo = `${tipo}_url` as const;
+        if (archivo) urls[campo] = await api.uploadBusinessImage(id, tipo, archivo);
+        else if (negocio[campo] !== original?.[campo]) urls[campo] = negocio[campo] || null;
+        if (!vigente()) return;
+      }
       const actualizado = await api.updateBusiness(id, {
         nombre: negocio.nombre,
         descripcion: negocio.descripcion ?? '',
         direccion: negocio.direccion,
         telefono: negocio.telefono ?? '',
         correo: negocio.correo,
-        logo_url: negocio.logo_url ?? '',
-        banner_url: negocio.banner_url ?? '',
+        ...urls,
         zona_horaria: negocio.zona_horaria,
         categoria: negocio.categoria,
       });
+      if (!vigente()) return;
       setNegocio(actualizado);
       setOriginal(actualizado);
+      setImagenes({});
       setOk('Los datos del negocio se guardaron.');
       await refreshContext();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar.');
+      if (vigente()) setError(err instanceof Error ? err.message : 'No se pudo guardar.');
     } finally {
       setBusy(false);
     }
@@ -103,7 +175,7 @@ export default function BusinessSettingsPage() {
     return <PortalError message="Solo el propietario puede editar el negocio." />;
   }
   if (loading) return <PortalLoading />;
-  if (!negocio) return <PortalError message={error ?? 'Negocio no disponible.'} />;
+  if (!negocio) return <PortalError message={error ?? 'Negocio no disponible.'} onRetry={() => void cargar()} />;
 
   return (
     <section className="portal-page">
@@ -121,11 +193,11 @@ export default function BusinessSettingsPage() {
         </Link>
       </PortalPageHeader>
 
-      {error ? <PortalError message={error} onRetry={() => void cargar()} /> : null}
+      {error ? <PortalError title="No se pudieron guardar los cambios" message={error} /> : null}
       {ok ? <div className="portal-note" role="status">{ok}</div> : null}
 
-      <PortalForm onSubmit={guardar}>
-        <PortalFormSection title="Identidad del negocio" description="El nombre y la descripción que conocen tus clientes.">
+      <PortalForm onSubmit={guardar} aria-busy={busy}>
+        <PortalFormSection disabled={busy} title="Identidad del negocio" description="El nombre y la descripción que conocen tus clientes.">
 <label htmlFor="portal-businesssettings-1">
             <span>Nombre comercial</span>
             <input id="portal-businesssettings-1" name="nombre"
@@ -143,7 +215,7 @@ export default function BusinessSettingsPage() {
             />
           </label>
         </PortalFormSection>
-        <PortalFormSection title="Ubicación y contacto" description="Mantén tus datos de contacto y zona horaria actualizados.">
+        <PortalFormSection disabled={busy} title="Ubicación y contacto" description="Mantén tus datos de contacto y zona horaria actualizados.">
 <label htmlFor="portal-businesssettings-3">
             <span>Correo del negocio</span>
             <input id="portal-businesssettings-3" name="correo"
@@ -177,21 +249,30 @@ export default function BusinessSettingsPage() {
             />
           </label>
         </PortalFormSection>
-        <PortalFormSection title="Recursos de marca" description="Enlaces a las imágenes de tu negocio.">
-<label htmlFor="portal-businesssettings-7">
-            <span>URL del logo</span>
-            <input id="portal-businesssettings-7" name="logo_url"
-              value={negocio.logo_url ?? ''}
-              onChange={(event) => actualizar('logo_url', event.target.value)}
+        <PortalFormSection disabled={busy} title="Recursos de marca" description="JPG, PNG o WebP de hasta 5 MB por imagen.">
+          {tiposImagen.map((tipo) => (
+            <SelectorImagen
+              key={`${id}-${tipo}-${versionSelectores}`}
+              tipo={tipo}
+              url={negocio[`${tipo}_url`]}
+              archivo={imagenes[tipo]}
+              onChange={(file) => {
+                setImagenes((actual) => ({ ...actual, [tipo]: file }));
+                setOk(null);
+              }}
+              onRemove={() => {
+                if (imagenes[tipo]) {
+                  setImagenes((actual) => {
+                    const siguiente = { ...actual };
+                    delete siguiente[tipo];
+                    return siguiente;
+                  });
+                } else {
+                  actualizar(`${tipo}_url`, '');
+                }
+              }}
             />
-          </label>
-<label htmlFor="portal-businesssettings-8">
-            <span>URL del banner</span>
-            <input id="portal-businesssettings-8" name="banner_url"
-              value={negocio.banner_url ?? ''}
-              onChange={(event) => actualizar('banner_url', event.target.value)}
-            />
-          </label>
+          ))}
         </PortalFormSection>
         <div className="portal-form-actions">
           <span className={negocio.status ? 'portal-badge is-on' : 'portal-badge'}>
@@ -203,6 +284,9 @@ export default function BusinessSettingsPage() {
             disabled={busy || !dirty}
             onClick={() => confirmClose(() => {
               if (original) setNegocio(original);
+              setImagenes({});
+              setVersionSelectores((version) => version + 1);
+              setError(null);
               setOk('Cambios descartados.');
             })}
           >

@@ -67,6 +67,7 @@ export default function PortalLayout() {
   const esAdmin = Boolean(context?.es_admin_sistema);
   const membresia = id ? membresiaDelNegocio(context, id) : null;
   const rol = membresia?.rol_comercio ?? null;
+  const logoNegocio = esAdmin ? null : membresia?.negocio.logo_url;
   const planNegocio = id
     ? context?.negocios.find((negocio) => negocio.id === id)?.plan ?? null
     : null;
@@ -270,9 +271,12 @@ export default function PortalLayout() {
           >
             <PortalIcon name="menu" />
           </button>
-          <div>
-            <strong>{esAdmin ? 'Panel de plataforma' : membresia?.negocio.nombre}</strong>
-            <span>{profile?.correo}</span>
+          <div className="portal-topbar-identity">
+            {logoNegocio && <img className="portal-topbar-logo" src={logoNegocio} alt="" />}
+            <div>
+              <strong>{esAdmin ? 'Panel de plataforma' : membresia?.negocio.nombre}</strong>
+              <span>{profile?.correo}</span>
+            </div>
           </div>
           <PortalRoleBadge className="portal-role" role={esAdmin ? 'admin_sistema' : rol} />
           {!esAdmin && id && membresia ? (

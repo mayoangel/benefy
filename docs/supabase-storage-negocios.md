@@ -84,6 +84,7 @@ SUPABASE_STORAGE_ALLOWED_TYPES=image/jpeg,image/png,image/webp
 THROTTLE_NEGOCIO_IMAGEN_SUBIDA=20/hour
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` debe permanecer exclusivamente en el backend. No
+`SUPABASE_SERVICE_ROLE_KEY` acepta una clave secreta `sb_secret_…` o una
+clave legacy `service_role` de Supabase. Debe permanecer exclusivamente en el backend. No
 se necesita una migración de base de datos: se reutilizan `Negocio.logo_url` y
 `Negocio.banner_url`.
