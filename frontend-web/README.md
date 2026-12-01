@@ -116,6 +116,13 @@ VITE_SUPABASE_URL=https://<proyecto>.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=<clave publicable>
 ```
 
+En producción, Cloudflare Pages publica desde `main` (commits o tags validados)
+y genera previews desde `dev`. Configura el proyecto con root directory
+`frontend-web`, build `npm ci && npm run build` y output `dist`; el hosting debe
+servir `index.html` para las rutas del cliente (SPA fallback), y las variables
+`VITE_*` se definen en el panel de Pages. El detalle está en
+[despliegue en VPS §13](../docs/despliegue-vps.md#13-urls-y-variables-para-frontend-y-móvil).
+
 `VITE_API_BASE_URL` puede ser relativo (`/api/v1`) si el hosting proxya el
 backend. No configures claves secretas con prefijo `VITE_`: Vite las expone al
 navegador. El detalle de despliegue y seguridad está en

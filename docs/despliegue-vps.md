@@ -18,7 +18,7 @@ reales en este archivo ni en el repositorio.
 | Traefik | v3.8.0 en `/docker/traefik`, `network_mode: host`, provider Docker con `exposedByDefault=false`, entrypoints `web` (:80) y `websecure` (:443), redirección global 80→443 y `certificatesResolvers.letsencrypt` por HTTP-01. |
 | Dominios | `api.benefy.tech` y `ai.benefy.tech`, registros A hacia `187.6.170.136`. |
 | Base de datos | PostgreSQL de Supabase por el pooler IPv4 `aws-0-<region>.pooler.supabase.com`; 5432 en modo session y 6543 en transaction. `pg_dump` exige 5432. |
-| Código | Repositorio público `https://github.com/mayoangel/benefy.git`, rama `dev`. `main` solo contiene documentación; no tiene la aplicación. |
+| Código | Repositorio público `https://github.com/mayoangel/benefy.git`; `main` es la rama estable de producción y `dev` la de desarrollo. El despliegue actual del VPS permanece en el SHA ya validado (ancestro de `main`); las futuras actualizaciones salen de `main`. |
 | Stack | `/docker/benefy`, proyecto Compose `benefy-prod`, archivo `compose.prod.yaml`. |
 | Contenedores | Red bridge, escuchan en `0.0.0.0` dentro del contenedor y no publican puertos. Traefik, en modo host, alcanza directamente sus IPs bridge. Cada servicio tiene una sola red, así que no se declara `traefik.docker.network`. |
 
@@ -109,26 +109,29 @@ es una red de seguridad para los builds y para la demo.
 
 ## 4. Código
 
-Clona explícitamente la rama `dev`. No clones `main`, porque no contiene la
+Una instalación nueva clona la rama estable `main`, que ya contiene la
 aplicación:
 
 ```bash
 mkdir -p /docker
 test -d /docker/benefy/.git || \
-  git clone --branch dev https://github.com/mayoangel/benefy.git /docker/benefy
+  git clone --branch main https://github.com/mayoangel/benefy.git /docker/benefy
 git -C /docker/benefy rev-parse HEAD
 ```
 
-Anota el SHA completo que devuelve el último comando. Ese SHA es la versión
-desplegada y el punto de rollback. Para actualizar en el futuro:
+El despliegue actual de `/docker/benefy` permanece en el SHA ya validado; no lo
+cambies ahora. Anota el SHA completo que devuelve el último comando: ese SHA es
+la versión desplegada y el punto de rollback. Para actualizar en el futuro,
+parte siempre de un commit validado en `main`:
 
 ```bash
-git -C /docker/benefy fetch origin dev
-git -C /docker/benefy checkout <SHA>
+git -C /docker/benefy fetch origin main
+git -C /docker/benefy checkout <SHA validado en main>
 git -C /docker/benefy rev-parse HEAD
 ```
 
-Evita `git pull` sin revisar: fija siempre el SHA que hayas validado.
+Evita `git pull` sin revisar: fija siempre el SHA que hayas validado. `dev` es
+la rama de desarrollo e integración; no se despliega directamente ni se elimina.
 
 ## 5. Variables de entorno
 
@@ -683,12 +686,12 @@ No publiques tokens, contraseñas ni respuestas con datos personales.
 
 ## 10. Actualización y reinicio
 
-Actualización estándar, con el SHA nuevo ya validado:
+Actualización estándar, con el SHA nuevo ya validado en `main`:
 
 ```bash
 cd /docker/benefy
-git fetch origin dev
-git checkout <SHA-nuevo>
+git fetch origin main
+git checkout <SHA-nuevo validado en main>
 git rev-parse HEAD
 docker compose -f compose.prod.yaml config --quiet
 docker compose -f compose.prod.yaml build backend
@@ -722,7 +725,9 @@ desde este runbook. Traefik es infraestructura compartida y se gestiona aparte.
 ## 11. Rollback
 
 El rollback fiable es por commit, no por imagen cacheada: el VPS tiene un cron
-diario que poda imágenes no usadas con más de 24 horas.
+diario que poda imágenes no usadas con más de 24 horas. Los SHAs anteriores se
+toman del historial de `main` (`git log`); usa solo commits que hayan estado en
+producción.
 
 ```bash
 cd /docker/benefy
@@ -776,8 +781,21 @@ builds.
 
 ### Portal web (Cloudflare Pages)
 
-El build se ejecuta en `frontend-web`. Configura estas variables públicas en el
-proyecto de Pages:
+Configuración del proyecto de Pages:
+
+- Rama de producción: `main`. Las publicaciones salen de commits específicos
+  validados en `main` o de un tag `vX.Y.Z` / `vX.Y.Z-rc.N` (por ejemplo,
+  `v1.0.0-rc.1`); nunca de `dev`.
+- Previews: `dev`.
+- Root directory: `frontend-web`.
+- Build command: `npm ci && npm run build`.
+- Output directory: `dist`.
+
+El hosting debe servir `index.html` para las rutas del cliente (SPA fallback);
+en Pages puede explicitarse con `public/_redirects` y la regla
+`/* /index.html 200`.
+
+Configura estas variables públicas de build en el proyecto de Pages:
 
 ```text
 VITE_API_BASE_URL=https://api.benefy.tech/api/v1

@@ -41,6 +41,21 @@ CFDI ni impuestos; las notificaciones push y las exportaciones avanzadas no est�
 integradas. Consulta [planes y facturación](./docs/planes-y-facturacion.md) y
 [operaciones](./docs/operaciones.md).
 
+## Estrategia de ramas y versiones
+
+- `dev` es la rama de desarrollo e integración; se conserva siempre.
+- `main` es la rama estable de producción. Las versiones desplegadas salen de
+  commits específicos validados en `main` (o de sus tags `vX.Y.Z` /
+  `vX.Y.Z-rc.N`), nunca directamente de `dev`.
+- Cloudflare Pages publica el portal desde `main` y genera previews desde `dev`.
+- El VPS de producción se actualiza solo con SHAs validados de `main`
+  (ver [despliegue en VPS](./docs/despliegue-vps.md)).
+- No se hace force push y `dev` nunca se elimina.
+
+El CI (`.github/workflows/ci.yml`) corre pruebas en cada push a `dev` y `main` y
+en los pull requests; no despliega. El procedimiento operativo está en
+[operaciones](./docs/operaciones.md).
+
 ## Puesta en marcha de producción
 
 1. Configura Supabase Auth, PostgreSQL y el bucket de avatares.

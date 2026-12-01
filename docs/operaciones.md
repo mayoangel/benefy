@@ -16,6 +16,17 @@ y no forma parte de este procedimiento.
 | Benef AI | Railway o VPS | FastAPI, `/health/live`, `/health/ready` |
 | Facturación | Stripe Sandbox/Test Mode | Webhook `/api/v1/stripe/webhook/` |
 
+## Estrategia de ramas y versiones
+
+- `dev` es la rama de desarrollo e integración; se conserva siempre.
+- `main` es la rama estable de producción. Se publica desde commits específicos
+  validados en `main` (o tags `vX.Y.Z` / `vX.Y.Z-rc.N`), nunca directamente
+  desde `dev`.
+- Cloudflare Pages usa `main` como rama de producción y `dev` para previews.
+- El VPS se actualiza solo con SHAs validados de `main`; el procedimiento está
+  en [despliegue en VPS](./despliegue-vps.md).
+- No se hace force push.
+
 ## Backend en Railway
 
 1. Crea un proyecto en Railway y conecta el repositorio.
@@ -112,7 +123,9 @@ npm test
 npm run build
 ```
 
-El resultado está en `frontend-web/dist/`. El hosting debe:
+El resultado está en `frontend-web/dist/`. En producción, Cloudflare Pages
+publica desde `main` mediante commits o tags validados y genera previews desde
+`dev`. El hosting debe:
 
 - servir `index.html` para rutas del cliente (SPA fallback);
 - publicar los assets con cache largo;
@@ -239,7 +252,7 @@ externas.
 
 ## CI y verificación continua
 
-El CI de `push` y `pull_request` ejecuta:
+El CI de `push` a `dev` y `main` y de `pull_request` ejecuta:
 
 - backend: configuración, migraciones pendientes y `core.tests`;
 - frontend: Vitest, typecheck y build;
