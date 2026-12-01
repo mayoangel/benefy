@@ -142,13 +142,12 @@ class CuponLealtadSerializer(NegocioResumenMixin, serializers.ModelSerializer):
     negocio_nombre = serializers.SerializerMethodField()
     negocio_slug = serializers.SerializerMethodField()
     negocio_logo_url = serializers.SerializerMethodField()
-    negocio_banner_url = serializers.URLField(source='negocio.banner_url', read_only=True, allow_null=True)
 
     class Meta:
         model = models.CuponUsuario
         fields = [
             'uuid', 'recompensa', 'negocio', 'negocio_nombre', 'negocio_slug',
-            'negocio_logo_url', 'negocio_banner_url', 'origen', 'status', 'titulo_beneficio',
+            'negocio_logo_url', 'origen', 'status', 'titulo_beneficio',
             'descripcion_beneficio', 'tipo_beneficio', 'descuento_beneficio',
             'condiciones_beneficio', 'costo_pagado', 'fecha_emision',
             'fecha_expiracion',
@@ -185,7 +184,6 @@ class NegocioDirectorioSerializer(serializers.ModelSerializer):
 class CatalogoRecompensaSerializer(serializers.ModelSerializer):
     negocio_nombre = serializers.SerializerMethodField()
     negocio_logo_url = serializers.SerializerMethodField()
-    negocio_banner_url = serializers.URLField(source='negocio.banner_url', read_only=True, allow_null=True)
     es_alianza = serializers.SerializerMethodField()
 
     class Meta:
@@ -194,7 +192,7 @@ class CatalogoRecompensaSerializer(serializers.ModelSerializer):
             'id', 'titulo', 'descripcion', 'tipo', 'descuento',
             'costo_desbloqueo', 'terminos_condiciones', 'fecha_expiracion',
             'vigencia_dias', 'cantidad_disponible', 'negocio', 'alianza',
-            'negocio_nombre', 'negocio_logo_url', 'negocio_banner_url', 'es_alianza',
+            'negocio_nombre', 'negocio_logo_url', 'es_alianza',
         ]
 
     def get_negocio_nombre(self, obj):

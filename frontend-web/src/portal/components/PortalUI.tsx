@@ -72,8 +72,8 @@ export const PortalForm = forwardRef<HTMLFormElement, ComponentPropsWithoutRef<'
   return <form {...props} ref={ref} className={`portal-panel portal-form ${className}`}>{children}</form>;
 });
 
-export function PortalFormSection({ title, description, children, disabled }: { title: string; description?: string; children: ReactNode; disabled?: boolean }) {
-  return <fieldset className="portal-form-section" disabled={disabled}><legend>{title}</legend>{description ? <p className="portal-muted">{description}</p> : null}<div className="portal-form-grid">{children}</div></fieldset>;
+export function PortalFormSection({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return <fieldset className="portal-form-section"><legend>{title}</legend>{description ? <p className="portal-muted">{description}</p> : null}<div className="portal-form-grid">{children}</div></fieldset>;
 }
 
 export function PortalMetric({ icon, label, value, detail, trend, featured = false }: { icon: string; label: string; value: ReactNode; detail: ReactNode; trend?: ReactNode; featured?: boolean }) {

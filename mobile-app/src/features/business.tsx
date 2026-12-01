@@ -8,7 +8,6 @@ import { Alert, Image, Pressable, RefreshControl, StyleSheet, Text, TextInput, V
 import { BusinessMark } from '../components/BusinessMark';
 import { CouponCatalogCard } from '../components/CouponCatalogCard';
 import { CouponDetailPanel } from '../components/CouponDetailPanel';
-import { CouponBanner } from '../components/CouponBanner';
 import { responsiveStyles, useWideLayout } from '../components/responsive';
 import HomeDashboard, { type HomeBusiness } from '../components/HomeDashboard';
 import { useAuth } from '../auth/AuthContext';
@@ -326,6 +325,7 @@ function RewardDetail({ reward, puntos, panel }: {
   puntos: number;
   panel?: { wide: boolean; onClose: () => void };
 }) {
+  const { colors } = useBenefyTheme();
   const detailStyles = useRewardDetailStyles();
   const segments = useSegments();
   const adquirir = useAdquirirCuponMutation();
@@ -334,11 +334,8 @@ function RewardDetail({ reward, puntos, panel }: {
   const status = estadoRecompensa(reward, puntos);
   const disponible = status === 'Disponible';
   const cost = reward.costo_desbloqueo;
-  const faltantes = Math.max(0, cost - puntos);
-  const bloqueado = faltantes > 0 && status !== 'Vencida' && status !== 'Agotada';
-  const progreso = cost > 0 ? Math.min(cost, Math.max(0, puntos)) : 0;
   const validity = reward.vigencia_dias
-    ? `Vigencia: ${reward.vigencia_dias} días desde que lo obtienes`
+    ? `Vigencia de ${reward.vigencia_dias} días al obtenerlo`
     : reward.fecha_expiracion
       ? `Vigente hasta ${new Date(reward.fecha_expiracion).toLocaleDateString('es-MX')}`
       : null;
@@ -366,48 +363,50 @@ function RewardDetail({ reward, puntos, panel }: {
     );
   };
 
-  const footer = <View style={detailStyles.footer}>
+  const footer = (obtained || disponible || adquirir.isPending) && <View style={{ paddingHorizontal: 16,
+    paddingVertical: 10, backgroundColor: colors.panel, borderTopWidth: 1, borderTopColor: colors.line }}>
     {obtained ? <Button label="Ver mi cupón" icon="confirmation-number" onPress={() => {
       panel?.onClose();
       router.push({
         pathname: segments.includes('(wallet)') ? '/(tabs)/(wallet)/coupons' : '/(tabs)/(home)/coupons',
         params: { coupon: obtained.uuid },
       });
-    }} /> : disponible || adquirir.isPending
-      ? <Button label={adquirir.isPending ? 'Adquiriendo…' : `Obtener cupón por ${cost} pts`}
-        icon="redeem" disabled={adquirir.isPending} onPress={confirmar} />
-      : <Text style={[detailStyles.footerMessage, bloqueado && detailStyles.missing]}>
-        {bloqueado ? `Te faltan ${faltantes} ${faltantes === 1 ? 'punto' : 'puntos'} para obtenerlo` : status}
-      </Text>}
+    }} /> : <Button label={adquirir.isPending ? 'Adquiriendo…' : `Obtener cupón por ${cost} pts`}
+      icon="redeem" disabled={adquirir.isPending} onPress={confirmar} />}
   </View>;
   const detail = <View style={detailStyles.content}>
-    <CouponBanner url={reward.negocio_banner_url} />
     <View style={detailStyles.hero}>
-      <Text accessibilityRole="header" style={detailStyles.rewardTitle}>{reward.titulo}</Text>
-      {validity && !obtained && <Copy>{validity}</Copy>}
-      {obtained && <Text accessibilityLiveRegion="polite" style={detailStyles.progressStatus}>Cupón obtenido</Text>}
+      <View style={detailStyles.heroRow}>
+        {reward.negocio_nombre
+          ? <BusinessMark nombre={reward.negocio_nombre} logoUrl={reward.negocio_logo_url} size={44} />
+          : <MaterialIcons name="confirmation-number" size={24} color={colors.mint} />}
+        <View style={detailStyles.heroText}>
+          {reward.negocio_nombre && <Text style={detailStyles.business}>{reward.negocio_nombre}</Text>}
+          <Text accessibilityRole="header" style={detailStyles.rewardTitle}>{reward.titulo}</Text>
+        </View>
+      </View>
+      <Text style={[detailStyles.status, !obtained && !disponible && detailStyles.pendingStatus]}
+        accessibilityLiveRegion="polite">{obtained ? 'Cupón obtenido' : status}</Text>
     </View>
-    {!obtained && cost > 0 && <View style={detailStyles.progress}>
-      <View style={detailStyles.progressRow}>
-        <Copy>Tu progreso</Copy>
-        <Text style={detailStyles.progressTotal}>
-          <Text style={detailStyles.progressPoints}>{puntos}</Text> / {cost} pts
-        </Text>
-      </View>
-      <View style={detailStyles.progressTrack} accessibilityRole="progressbar"
-        accessibilityLabel="Tu progreso" accessibilityValue={{ min: 0, max: cost, now: progreso }}>
-        <View style={[detailStyles.progressFill, { width: `${progreso / cost * 100}%` }]} />
-      </View>
-      {disponible && <Text style={detailStyles.progressStatus}>Tienes los puntos necesarios</Text>}
-    </View>}
-    {(!!reward.descripcion || reward.es_alianza || !!reward.terminos_condiciones) && <View style={detailStyles.conditions}>
+    <View style={detailStyles.metrics}>
+      <View style={detailStyles.metric}><Copy>Costo</Copy><Text style={detailStyles.value}>{cost} pts</Text></View>
+      <View style={detailStyles.metric}><Copy>Tu saldo</Copy><Text style={detailStyles.value}>{puntos} pts</Text></View>
+      {!obtained && disponible && <View style={[detailStyles.metric, detailStyles.remaining]}>
+        <Copy>Te quedarán</Copy><Text style={detailStyles.value}>{puntos - cost} pts</Text>
+      </View>}
+    </View>
+    {(!!reward.descripcion || !!validity || reward.es_alianza || !!reward.terminos_condiciones) && <Card>
       {!!reward.descripcion && <Copy>{reward.descripcion}</Copy>}
+      {validity && <View style={detailStyles.validity}>
+        <MaterialIcons name="schedule" size={17} color={colors.green} />
+        <View style={detailStyles.heroText}><Copy>{validity}</Copy></View>
+      </View>}
       {reward.es_alianza && <Copy>Beneficio de alianza</Copy>}
       {!!reward.terminos_condiciones && <View style={detailStyles.conditions}>
         <Heading>Condiciones</Heading>
         <Copy>{reward.terminos_condiciones}</Copy>
       </View>}
-    </View>}
+    </Card>}
     {error !== '' && <Text accessibilityRole="alert" style={detailStyles.error}>{error}</Text>}
   </View>;
 
@@ -415,27 +414,27 @@ function RewardDetail({ reward, puntos, panel }: {
     {detail}
   </CouponDetailPanel>;
 
-  return <Screen title="Detalle del cupón" footer={footer}>
+  return <Screen title="Detalle de recompensa" footer={footer}>
     {detail}
     <Button label="Volver a la tienda" kind="quiet" onPress={() => router.back()} />
   </Screen>;
 }
 
 const useRewardDetailStyles = createThemedStyles(colors => StyleSheet.create({
-  content: { gap: 24 },
-  hero: { alignItems: 'center', gap: 6, paddingHorizontal: 12 },
-  rewardTitle: { color: colors.navy, fontSize: 28, fontWeight: '800', textAlign: 'center' },
-  progress: { gap: 8, paddingHorizontal: 12 },
-  progressRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
-  progressTotal: { color: colors.muted, fontSize: 15 },
-  progressPoints: { color: colors.navy, fontSize: 22, fontWeight: '800' },
-  progressTrack: { height: 10, backgroundColor: colors.subtle, borderRadius: 5, overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: colors.green, borderRadius: 5 },
-  progressStatus: { color: colors.green, fontSize: 14, fontWeight: '700' },
-  missing: { color: colors.dangerText },
-  conditions: { gap: 6, paddingHorizontal: 2 },
-  footer: { paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.panel,
-    borderTopWidth: 1, borderTopColor: colors.line },
-  footerMessage: { color: colors.muted, fontSize: 16, fontWeight: '700', textAlign: 'center', paddingVertical: 8 },
+  content: { gap: 12 },
+  hero: { backgroundColor: colors.brand, padding: 16, borderRadius: 18, gap: 12 },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroText: { flex: 1, gap: 3 },
+  business: { color: colors.mint, fontSize: 13, fontWeight: '700' },
+  rewardTitle: { color: colors.onBrand, fontSize: 22, fontWeight: '800' },
+  status: { alignSelf: 'flex-start', color: colors.onMint, backgroundColor: colors.mint, borderRadius: 12,
+    paddingHorizontal: 10, paddingVertical: 5, fontSize: 12, fontWeight: '800' },
+  pendingStatus: { color: colors.onBrand, backgroundColor: '#31516D' },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  metric: { flexGrow: 1, flexBasis: 88, backgroundColor: colors.subtle, padding: 10, borderRadius: 12, gap: 3 },
+  remaining: { backgroundColor: colors.positiveSurface },
+  value: { color: colors.navy, fontSize: 16, fontWeight: '800' },
+  validity: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  conditions: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10, gap: 4 },
   error: { color: colors.dangerText, backgroundColor: colors.subtle, padding: 10, borderRadius: 10 },
 }));

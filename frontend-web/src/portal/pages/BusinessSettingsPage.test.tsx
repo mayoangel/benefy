@@ -9,7 +9,6 @@ import BusinessSettingsPage from './BusinessSettingsPage';
 const mocks = vi.hoisted(() => ({
   getBusinessDetail: vi.fn(),
   updateBusiness: vi.fn(),
-  uploadBusinessImage: vi.fn(),
   refreshContext: vi.fn(),
 }));
 
@@ -24,7 +23,6 @@ vi.mock('../../lib/api', () => ({
   api: {
     getBusinessDetail: mocks.getBusinessDetail,
     updateBusiness: mocks.updateBusiness,
-    uploadBusinessImage: mocks.uploadBusinessImage,
   },
 }));
 vi.mock('../hooks/usePlan', () => ({
@@ -48,7 +46,6 @@ const negocio: NegocioDetalle = {
   status: true,
   categoria: 1,
 };
-const logoUrl = 'https://storage.example/business-assets/1/logo.png';
 
 function renderPage() {
   return render(
@@ -68,9 +65,8 @@ beforeEach(() => {
   mocks.getBusinessDetail.mockResolvedValue(negocio);
   mocks.updateBusiness.mockResolvedValue({
     ...negocio,
-    logo_url: logoUrl,
+    logo_url: 'https://storage.example/business-assets/1/logo.png',
   });
-  mocks.uploadBusinessImage.mockResolvedValue(logoUrl);
   mocks.refreshContext.mockResolvedValue(undefined);
 });
 
@@ -79,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('sube el archivo seleccionado y guarda la URL pública del logo', async () => {
+test('sube el archivo de logo en el formulario y ya no ofrece campos de URL', async () => {
   vi.stubGlobal('URL', {
     createObjectURL: vi.fn(() => 'blob:logo-preview'),
     revokeObjectURL: vi.fn(),
@@ -95,18 +91,18 @@ test('sube el archivo seleccionado y guarda la URL pública del logo', async () 
     'logo.png',
     { type: 'image/png' },
   );
-  fireEvent.change(screen.getByLabelText('Subir logo'), {
+  fireEvent.change(screen.getByLabelText('Logo del negocio'), {
     target: { files: [file] },
   });
 
-  expect(await screen.findByAltText('Vista previa del logo')).toBeTruthy();
+  expect(await screen.findByAltText('Vista previa: logo del negocio')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
   await waitFor(() => expect(api.updateBusiness).toHaveBeenCalledTimes(1));
-  expect(api.uploadBusinessImage).toHaveBeenCalledExactlyOnceWith(1, 'logo', file);
-  const body = vi.mocked(api.updateBusiness).mock.calls[0][1];
-  expect(body).toMatchObject({ logo_url: logoUrl });
-  expect(body).not.toHaveProperty('banner_url');
+  const body = vi.mocked(api.updateBusiness).mock.calls[0][1] as FormData;
+  expect(body.get('logo')).toBe(file);
+  expect(body.has('banner')).toBe(false);
+  expect(body.has('logo_url')).toBe(false);
   const status = await screen.findByRole('status');
   expect(status.textContent).toContain('Los datos del negocio se guardaron.');
 });

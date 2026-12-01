@@ -120,7 +120,6 @@ export type NegocioDirectorio = {
 };
 
 export type RecompensaCatalogo = {
-  negocio_banner_url?: string | null;
   id: number;
   titulo: string;
   descripcion: string;
@@ -184,7 +183,6 @@ export type Tarjeta = {
 };
 
 export type Cupon = {
-  negocio_banner_url?: string | null;
   id?: number;
   uuid: string;
   recompensa: number;

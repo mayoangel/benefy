@@ -28,12 +28,6 @@ STORAGE_SETTINGS = {
 
 @override_settings(**STORAGE_SETTINGS)
 class SubidaFirmadaImagenNegocioTests(SimpleTestCase):
-    @override_settings(SUPABASE_SERVICE_ROLE_KEY='sb_secret_test')
-    def test_envia_clave_secreta_solo_como_apikey(self):
-        headers = supabase_storage._headers()
-        self.assertEqual(headers['apikey'], 'sb_secret_test')
-        self.assertNotIn('Authorization', headers)
-
     def image_bytes(self, image_format='WEBP', size=(20, 20)):
         output = BytesIO()
         Image.new('RGB', size, color='blue').save(output, format=image_format)

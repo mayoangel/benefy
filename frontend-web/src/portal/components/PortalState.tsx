@@ -7,14 +7,10 @@ export function PortalLoading({ label = 'Cargando información...' }: { label?: 
   );
 }
 
-export function PortalError({ message, onRetry, title = 'No se pudo cargar la información' }: {
-  message: string;
-  onRetry?: () => void;
-  title?: string;
-}) {
+export function PortalError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div className="portal-state portal-state-error" role="alert">
-      <strong>{title}</strong>
+      <strong>No se pudo cargar la información</strong>
       <p>{message}</p>
       {onRetry ? <button type="button" onClick={onRetry}>Reintentar</button> : null}
     </div>

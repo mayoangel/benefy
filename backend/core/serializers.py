@@ -1530,7 +1530,6 @@ class CuponUsuarioSerializerList(serializers.ModelSerializer):
     negocio_nombre = serializers.SerializerMethodField()
     negocio_slug = serializers.SerializerMethodField()
     negocio_logo_url = serializers.SerializerMethodField()
-    negocio_banner_url = serializers.URLField(source="negocio.banner_url", read_only=True, allow_null=True)
 
     class Meta:
         model = models.CuponUsuario
@@ -1544,7 +1543,6 @@ class CuponUsuarioSerializerList(serializers.ModelSerializer):
             "negocio_nombre",
             "negocio_slug",
             "negocio_logo_url",
-            "negocio_banner_url",
             "origen",
             "status",
             "titulo_beneficio",
