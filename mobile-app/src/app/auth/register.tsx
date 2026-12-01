@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -14,11 +13,13 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { responsiveStyles, useWideLayout } from '../../components/responsive';
 
 import { colors } from '../../constants/theme';
 import { supabase } from '../../lib/supabase';
 
 export default function RegisterScreen() {
+  const wide = useWideLayout();
   const router = useRouter();
   const [nombre, setNombre] = useState('');
   const [apellido, setApellido] = useState('');
@@ -72,11 +73,10 @@ export default function RegisterScreen() {
 
       // Si Supabase requiere confirmación de correo, session vendrá en null
       if (!data.session) {
-        Alert.alert(
-          'Revisa tu correo',
-          'Te enviamos un enlace de verificación. Confirma tu cuenta para iniciar sesión.',
-          [{ text: 'Ir a iniciar sesión', onPress: () => router.replace('/auth/login') }],
-        );
+        router.replace({
+          pathname: '/auth/verify-email',
+          params: { email: cleanEmail },
+        });
         return;
       }
 
@@ -94,11 +94,11 @@ export default function RegisterScreen() {
         style={styles.flex}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[styles.container, wide && responsiveStyles.authForm, wide && responsiveStyles.centeredAuthForm]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.brandHeader}>
+          <View style={[styles.brandHeader, responsiveStyles.centeredAuthBrand]}>
             <Image
                 source={require('../../../assets/LogoR.png')}
                 style={styles.logoImage}
@@ -106,8 +106,8 @@ export default function RegisterScreen() {
             <Text style={styles.logoText}>Benefy</Text>
           </View>
 
-          <Text style={styles.title}>Crea tu cuenta</Text>
-          <Text style={styles.subtitle}>
+          <Text style={[styles.title, responsiveStyles.centeredText]}>Crea tu cuenta</Text>
+          <Text style={[styles.subtitle, responsiveStyles.centeredText]}>
             Únete gratis y empieza a ganar beneficios en tus comercios favoritos.
           </Text>
 
@@ -218,7 +218,7 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  container: { flexGrow: 1, paddingHorizontal: 22, paddingTop: 24, paddingBottom: 32 },
+  container: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 22, paddingVertical: 24 },
   brandHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
   logoImage: {
     width: 50,

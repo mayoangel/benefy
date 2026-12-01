@@ -1,16 +1,20 @@
 """Pruebas de catálogo, adquisición, stock e idempotencia de cupones."""
 
 from datetime import timedelta
+from io import StringIO
+from unittest.mock import patch
 from uuid import uuid4
 
+from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core import models
-from core.services.lealtad import puntos
+from core.services.lealtad import cupones, puntos
 from core.services.lealtad.errores import ConflictoIdempotencia
 from core.tests.helpers import (
+    crear_cupon,
     crear_dinamica_puntos,
     crear_negocio,
     crear_recompensa,
@@ -63,6 +67,56 @@ class AdquisicionCuponesTests(TestCase):
         self.assertEqual(primera.data['cupon']['uuid'], segunda.data['cupon']['uuid'])
         self.assertEqual(models.CuponUsuario.objects.count(), 1)
         self.assertEqual(models.SaldoPuntos.objects.get().saldo_actual, 50)
+
+    def test_adquisicion_genera_una_notificacion_de_cupon(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.adquirir()
+        self.assertEqual(response.status_code, 201)
+
+        notificacion = models.Notificacion.objects.get()
+        self.assertEqual(notificacion.usuario, self.consumer)
+        self.assertEqual(notificacion.tipo, 'cupon')
+        self.assertIn(self.reward.titulo, notificacion.titulo)
+        self.assertIn(self.business.nombre, notificacion.cuerpo)
+        self.assertIn('billetera', notificacion.cuerpo)
+
+    def test_reintento_idempotente_no_duplica_notificacion(self):
+        clave = uuid4()
+        with self.captureOnCommitCallbacks(execute=True):
+            primera = self.adquirir(clave=clave)
+        with self.captureOnCommitCallbacks(execute=True):
+            segunda = self.adquirir(clave=clave)
+
+        self.assertEqual(primera.status_code, 201)
+        self.assertEqual(segunda.status_code, 200)
+        self.assertEqual(
+            models.Notificacion.objects.filter(
+                usuario=self.consumer, tipo='cupon',
+            ).count(),
+            1,
+        )
+
+    def test_adquisicion_rechazada_no_genera_notificacion(self):
+        caro = crear_recompensa(self.business, costo=500, titulo='Caro')
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.adquirir(reward=caro)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(models.Notificacion.objects.exists())
+
+    def test_fallo_de_notificacion_no_revierte_la_adquisicion(self):
+        with patch(
+            'core.services.notificaciones.models.Notificacion.objects.create',
+            side_effect=RuntimeError('fallo simulado de notificación'),
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.adquirir()
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(models.CuponUsuario.objects.filter(
+            usuario=self.consumer, recompensa=self.reward,
+        ).exists())
+        self.assertFalse(models.Notificacion.objects.exists())
 
     def test_idempotencia_con_otra_recompensa_es_conflicto(self):
         otra = crear_recompensa(self.business, costo=10, titulo='Otra')
@@ -173,3 +227,172 @@ class CatalogoTests(TestCase):
         ids = [fila['id'] for fila in response.data['recompensas']]
         self.assertEqual(ids, [disponible.pk])
         self.assertNotIn(meta.pk, ids)
+
+
+class ExpiracionCuponesTests(TestCase):
+    def setUp(self):
+        self.consumer = crear_usuario()
+        self.other = crear_usuario()
+        self.business = crear_negocio()
+        self.other_business = crear_negocio('Otro')
+        self.reward = crear_recompensa(self.business, costo=10, titulo='Café')
+        self.other_reward = crear_recompensa(
+            self.other_business, costo=10, titulo='Té',
+        )
+
+    def test_marca_vencido_el_cupon_disponible_expirado(self):
+        cupon = crear_cupon(
+            self.consumer, self.business, self.reward, dias=-1,
+        )
+        self.assertEqual(cupones.expirar_cupones(), 1)
+        cupon.refresh_from_db()
+        self.assertEqual(cupon.status, 'vencido')
+
+    def test_cupon_vigente_permanece_disponible(self):
+        cupon = crear_cupon(
+            self.consumer, self.business, self.reward, dias=30,
+        )
+        self.assertEqual(cupones.expirar_cupones(), 0)
+        cupon.refresh_from_db()
+        self.assertEqual(cupon.status, 'disponible')
+
+    def test_canjeados_y_anulados_conservan_su_estado(self):
+        canjeado = crear_cupon(
+            self.consumer, self.business, self.reward,
+            dias=-1, status='canjeado',
+        )
+        anulado = crear_cupon(
+            self.other, self.business, self.reward,
+            dias=-1, status='anulado',
+        )
+        self.assertEqual(cupones.expirar_cupones(), 0)
+        canjeado.refresh_from_db()
+        anulado.refresh_from_db()
+        self.assertEqual(canjeado.status, 'canjeado')
+        self.assertEqual(anulado.status, 'anulado')
+
+    def test_segunda_ejecucion_es_idempotente(self):
+        crear_cupon(self.consumer, self.business, self.reward, dias=-1)
+        self.assertEqual(cupones.expirar_cupones(), 1)
+        self.assertEqual(cupones.expirar_cupones(), 0)
+
+    def test_no_genera_movimientos_ni_altera_saldos(self):
+        puntos.otorgar_puntos(
+            usuario=self.consumer,
+            negocio=self.business,
+            cantidad=100,
+            origen='ajuste',
+            referencia='saldo-inicial',
+        )
+        crear_cupon(self.consumer, self.business, self.reward, dias=-1)
+        movimientos_antes = models.MovimientoPuntos.objects.count()
+        saldo_antes = models.SaldoPuntos.objects.get(
+            usuario=self.consumer, negocio=self.business,
+        ).saldo_actual
+        self.assertEqual(cupones.expirar_cupones(), 1)
+        self.assertEqual(models.MovimientoPuntos.objects.count(), movimientos_antes)
+        self.assertEqual(models.SaldoPuntos.objects.get(
+            usuario=self.consumer, negocio=self.business,
+        ).saldo_actual, saldo_antes)
+
+    def test_acota_por_usuario(self):
+        propio = crear_cupon(
+            self.consumer, self.business, self.reward, dias=-1,
+        )
+        ajeno = crear_cupon(self.other, self.business, self.reward, dias=-1)
+        self.assertEqual(cupones.expirar_cupones(usuario=self.consumer), 1)
+        propio.refresh_from_db()
+        ajeno.refresh_from_db()
+        self.assertEqual(propio.status, 'vencido')
+        self.assertEqual(ajeno.status, 'disponible')
+
+    def test_acota_por_negocio(self):
+        propio = crear_cupon(
+            self.consumer, self.business, self.reward, dias=-1,
+        )
+        ajeno = crear_cupon(
+            self.consumer, self.other_business, self.other_reward, dias=-1,
+        )
+        self.assertEqual(cupones.expirar_cupones(negocio=self.business), 1)
+        propio.refresh_from_db()
+        ajeno.refresh_from_db()
+        self.assertEqual(propio.status, 'vencido')
+        self.assertEqual(ajeno.status, 'disponible')
+
+    def test_acota_por_cupon_uuid(self):
+        objetivo = crear_cupon(
+            self.consumer, self.business, self.reward, dias=-1,
+        )
+        otro = crear_cupon(self.other, self.business, self.reward, dias=-1)
+        self.assertEqual(cupones.expirar_cupones(cupon_uuid=objetivo.uuid), 1)
+        objetivo.refresh_from_db()
+        otro.refresh_from_db()
+        self.assertEqual(objetivo.status, 'vencido')
+        self.assertEqual(otro.status, 'disponible')
+
+    def test_uuid_invalido_devuelve_cero(self):
+        cupon = crear_cupon(
+            self.consumer, self.business, self.reward, dias=-1,
+        )
+        self.assertEqual(cupones.expirar_cupones(cupon_uuid='no-es-uuid'), 0)
+        cupon.refresh_from_db()
+        self.assertEqual(cupon.status, 'disponible')
+
+    def test_dry_run_cuenta_sin_modificar(self):
+        crear_cupon(self.consumer, self.business, self.reward, dias=-1)
+        cupon = models.CuponUsuario.objects.get()
+        self.assertEqual(cupones.expirar_cupones(dry_run=True), 1)
+        cupon.refresh_from_db()
+        self.assertEqual(cupon.status, 'disponible')
+
+
+class ExpirarCuponesCommandTests(TestCase):
+    def setUp(self):
+        self.consumer = crear_usuario()
+        self.business = crear_negocio()
+        self.reward = crear_recompensa(self.business, costo=10)
+        self.vencido = crear_cupon(
+            self.consumer, self.business, self.reward, dias=-1,
+        )
+        self.vigente = crear_cupon(
+            self.consumer, self.business, self.reward, dias=30,
+        )
+
+    def test_dry_run_no_modifica_datos(self):
+        salida = StringIO()
+        call_command('expirar_cupones', '--dry-run', stdout=salida)
+        self.assertIn('Cupones por vencer (dry-run): 1', salida.getvalue())
+        self.vencido.refresh_from_db()
+        self.assertEqual(self.vencido.status, 'disponible')
+
+    def test_filtra_por_usuario_y_negocio(self):
+        otro = crear_usuario()
+        otro_negocio = crear_negocio('Otro')
+        otra_recompensa = crear_recompensa(otro_negocio, costo=10)
+        ajeno = crear_cupon(otro, otro_negocio, otra_recompensa, dias=-1)
+
+        salida = StringIO()
+        call_command(
+            'expirar_cupones', f'--usuario={self.consumer.pk}', stdout=salida,
+        )
+        self.assertIn('Cupones vencidos: 1', salida.getvalue())
+        self.vencido.refresh_from_db()
+        ajeno.refresh_from_db()
+        self.assertEqual(self.vencido.status, 'vencido')
+        self.assertEqual(ajeno.status, 'disponible')
+
+        salida = StringIO()
+        call_command(
+            'expirar_cupones', f'--negocio={otro_negocio.pk}', stdout=salida,
+        )
+        self.assertIn('Cupones vencidos: 1', salida.getvalue())
+        ajeno.refresh_from_db()
+        self.assertEqual(ajeno.status, 'vencido')
+
+    def test_ejecucion_repetida_es_idempotente(self):
+        primera = StringIO()
+        call_command('expirar_cupones', stdout=primera)
+        self.assertIn('Cupones vencidos: 1', primera.getvalue())
+        segunda = StringIO()
+        call_command('expirar_cupones', stdout=segunda)
+        self.assertIn('Cupones vencidos: 0', segunda.getvalue())

@@ -12,8 +12,10 @@ AUTHORIZED_PROJECT = 'rmwwrgahhuztylqkduya'
 # Orden de dependencias, sin TRUNCATE, CASCADE, DDL ni esquemas administrados.
 RESET_MODELS = ('Notificacion', 'MovimientoPuntos', 'ProgresoUsuario', 'CicloTarjeta', 'Canje',
     'CuponUsuario', 'RegistroActividad', 'LotePuntos', 'SaldoPuntos', 'InvitacionMembresia',
-    'RegistroComercial', 'AuditoriaMembresia', 'UsuarioNegocio', 'PlanCambioAuditoria', 'Pago',
-    'Suscripcion', 'Recompensa', 'Dinamica', 'Alianza', 'Sucursal', 'Negocio', 'CategoriaNegocio', 'Usuario')
+    'RegistroComercial', 'AuditoriaMembresia', 'UsuarioNegocio', 'PlanCambioAuditoria',
+    'CheckoutStripe', 'ClienteStripe', 'Pago', 'Suscripcion', 'Recompensa', 'Dinamica',
+    'EventoAlianza', 'Alianza', 'Sucursal', 'Negocio', 'CategoriaNegocio', 'EliminacionCuenta',
+    'Usuario')
 
 
 def verify_project(expected):

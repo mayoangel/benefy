@@ -58,6 +58,7 @@ class PerfilAPIView(APIView):
         return Response(serializers.UsuarioSerializerDetail(request.user).data)
 
     def patch(self, request):
+        avatar_anterior = request.user.foto_perfil
         serializer = serializers.UsuarioSerializerUpdate(
             request.user,
             data=request.data,
@@ -66,6 +67,11 @@ class PerfilAPIView(APIView):
         )
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if (
+            avatar_anterior
+            and avatar_anterior != request.user.foto_perfil
+        ):
+            programar_limpieza_avatar(request.user, avatar_anterior)
         return Response(serializers.UsuarioSerializerDetail(request.user).data)
 
 
@@ -458,6 +464,14 @@ class CuponUsuarioListAPIView(ResourceAccessMixin, generics.ListAPIView):
     serializer_class = serializers.CuponUsuarioSerializerList
 
     def get_queryset(self):
+        user = self.request.user
+        if permissions.es_usuario_benefy(user):
+            if permissions.es_admin_sistema(user):
+                cupones.expirar_cupones()
+            else:
+                cupones.expirar_cupones(usuario=user)
+                for negocio in permissions.negocios_administrados(user):
+                    cupones.expirar_cupones(negocio=negocio)
         return super().get_queryset().select_related('negocio', 'recompensa', 'usuario')
 
 

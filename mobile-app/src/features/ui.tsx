@@ -1,23 +1,29 @@
 import { createThemedStyles, useBenefyTheme } from '../theme';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useRouter } from 'expo-router';
+import { useRouter, useSegments } from 'expo-router';
 import { type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useWideLayout } from '../components/responsive';
 
-export function Screen({ title, subtitle, children, tabs = false, scroll, header, headerActions, footer }: {
+export function Screen({ title, subtitle, children, tabs = false, scroll, header, headerLeading, headerActions, footer, expanded = false }: {
   title: string; subtitle?: string; children: ReactNode; tabs?: boolean;
   scroll?: Pick<ScrollViewProps, 'refreshControl'>; header?: ReactNode;
-  headerActions?: ReactNode;
+  headerLeading?: ReactNode; headerActions?: ReactNode;
   footer?: ReactNode;
+  expanded?: boolean;
 }) {
   const styles = useUiStyles();
   const router = useRouter();
+  const segments = useSegments();
+  const wide = useWideLayout();
+  const contentWidth = expanded ? styles.expandedContent : styles.standardContent;
   return (
-    <SafeAreaView style={styles.screen} edges={tabs ? ['left', 'right'] : ['bottom', 'left', 'right']}>
+    <SafeAreaView style={styles.screen} edges={segments[0] === '(tabs)' ? ['left', 'right'] : ['bottom', 'left', 'right']}>
       <SafeAreaView edges={['top']} style={styles.headerSafeArea}>
-        <View style={styles.header}>
+        <View style={[styles.header, wide && styles.centeredContent, wide && contentWidth]}>
           {!tabs && <Button label="‹" accessibilityLabel="Volver" onPress={() => router.canGoBack() ? router.back() : router.replace('/')} kind="quiet" />}
+          {headerLeading}
           <View style={styles.flex}>
             <Text accessibilityRole="header" style={styles.title}>{title}</Text>
             {subtitle && <Text style={styles.muted}>{subtitle}</Text>}
@@ -26,10 +32,13 @@ export function Screen({ title, subtitle, children, tabs = false, scroll, header
         </View>
       </SafeAreaView>
       {header}
-      <ScrollView {...scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+      <ScrollView {...scroll} keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.body, wide && contentWidth]}>
         {children}
       </ScrollView>
-      {footer}
+      {footer && (wide
+        ? <View style={[styles.centeredContent, contentWidth]}>{footer}</View>
+        : footer)}
     </SafeAreaView>
   );
 }
@@ -104,6 +113,9 @@ export const useUiStyles = createThemedStyles(colors => StyleSheet.create({
   heading: { color: colors.navy, fontSize: 17, fontWeight: '800' },
   muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
   body: { gap: 14, padding: 16, paddingBottom: 24, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  centeredContent: { width: '100%', alignSelf: 'center' },
+  standardContent: { maxWidth: 720 },
+  expandedContent: { maxWidth: 1120 },
   card: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, padding: 14, borderRadius: 16, gap: 8 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   iconButton: { flexDirection: 'row', gap: 8 },

@@ -12,6 +12,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core import access, models, permissions, serializers
+from core.services.lealtad import cupones
+from core.utils.tiempo import rango_utc_negocio
 
 
 class PaginacionPortal(PageNumberPagination):
@@ -136,13 +138,15 @@ class CuponesNegocioAPIView(APIView):
         except ValueError as exc:
             return _error('fechas_invalidas', str(exc))
 
+        cupones.expirar_cupones(negocio=negocio)
+        inicio, fin = rango_utc_negocio(negocio, desde, hasta)
         queryset = models.CuponUsuario.objects.filter(
             negocio=negocio,
         ).select_related('usuario')
-        if desde:
-            queryset = queryset.filter(fecha_emision__date__gte=desde)
-        if hasta:
-            queryset = queryset.filter(fecha_emision__date__lte=hasta)
+        if inicio is not None:
+            queryset = queryset.filter(fecha_emision__gte=inicio)
+        if fin is not None:
+            queryset = queryset.filter(fecha_emision__lt=fin)
         estado = request.query_params.get('estado')
         if estado:
             queryset = queryset.filter(status=estado)
@@ -172,6 +176,7 @@ class CanjesNegocioAPIView(APIView):
         if error:
             return error
 
+        inicio, fin = rango_utc_negocio(negocio, desde, hasta)
         queryset = models.Canje.objects.filter(
             negocio=negocio,
         ).select_related('cupon', 'cupon__usuario', 'sucursal')
@@ -179,10 +184,10 @@ class CanjesNegocioAPIView(APIView):
             queryset = queryset.filter(sucursal__in=sucursales)
         if sucursal is not None:
             queryset = queryset.filter(sucursal=sucursal)
-        if desde:
-            queryset = queryset.filter(fecha__date__gte=desde)
-        if hasta:
-            queryset = queryset.filter(fecha__date__lte=hasta)
+        if inicio is not None:
+            queryset = queryset.filter(fecha__gte=inicio)
+        if fin is not None:
+            queryset = queryset.filter(fecha__lt=fin)
         anulado = request.query_params.get('anulado')
         if anulado in ('true', '1'):
             queryset = queryset.filter(anulado=True)

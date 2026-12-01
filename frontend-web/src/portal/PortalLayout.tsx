@@ -12,6 +12,7 @@ import {
 
 import { useAuth } from '../auth/AuthProvider.tsx';
 import logoMark from '../assets/logo_no_name.png';
+import { planLabel } from '../lib/planLabels.ts';
 import { membresiaDelNegocio } from '../lib/portal.ts';
 import BenefAIChat from './components/BenefAIChat';
 import { PortalIcon, PortalRoleBadge } from './components/PortalUI';
@@ -69,6 +70,9 @@ export default function PortalLayout() {
   const planNegocio = id
     ? context?.negocios.find((negocio) => negocio.id === id)?.plan ?? null
     : null;
+  const tieneNegocioPropio = Boolean(context?.membresias.some(
+    (item) => item.rol_comercio === 'dueno' && item.status && item.negocio.status,
+  ));
 
   const sucursales = useMemo(() => {
     if (!context || !id) return [];
@@ -77,6 +81,9 @@ export default function PortalLayout() {
   const sucursalesActivas = sucursales.filter((sucursal) => sucursal.status).length;
 
   const selectedSucursal = searchParams.get('sucursal') ?? '';
+  const sucursalSeleccionada = sucursales.find(
+    (sucursal) => String(sucursal.id) === selectedSucursal,
+  ) ?? null;
   const base = id ? `/portal/negocio/${id}` : '/portal/admin';
   const relativePath = id && location.pathname.startsWith(base)
     ? location.pathname.slice(base.length).replace(/^\/+/, '')
@@ -234,8 +241,10 @@ export default function PortalLayout() {
         </nav>
 
         <div className="portal-sidebar-footer">
-          {rol === 'dueno' ? (
-            <Link to="/registrar-negocio">Registrar otro negocio</Link>
+          {rol === 'dueno' && id ? (
+            <Link to={destination('sucursales')}>Gestionar sucursales</Link>
+          ) : !esAdmin && !tieneNegocioPropio ? (
+            <Link to="/registrar-negocio">Registrar mi negocio</Link>
           ) : null}
           <Link to="/">Volver al sitio</Link>
           <button type="button" onClick={() => void signOut()}><PortalIcon name="salir" />Cerrar sesión</button>
@@ -330,10 +339,13 @@ export default function PortalLayout() {
       </div>
       {!esAdmin && id && membresia ? (
         <BenefAIChat
-          key={`${id}-${session?.user.id ?? 'anon'}`}
+          key={`${id}-${sucursalSeleccionada?.id ?? 'todas'}-${session?.user.id ?? 'anon'}`}
           open={chatOpen}
           businessId={id}
           businessName={membresia.negocio.nombre}
+          branchId={sucursalSeleccionada?.id ?? null}
+          branchName={sucursalSeleccionada?.nombre ?? null}
+          canViewClients={rol === 'dueno'}
           onClose={cerrarChat}
           triggerRef={chatTrigger}
         />

@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -13,10 +13,12 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 
 import AuthLayout from '../components/AuthLayout.tsx';
+import { useAuth } from '../auth/AuthProvider.tsx';
 import { supabase } from '../lib/supabase.ts';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
+  const { session } = useAuth();
   const [searchParams] = useSearchParams();
   const tokenInvitacion = searchParams.get('invitacion');
   const esInvitacion = Boolean(tokenInvitacion);
@@ -28,7 +30,14 @@ export default function RegisterPage() {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const next = tokenInvitacion ? `?next=${encodeURIComponent(`/invitacion/${tokenInvitacion}`)}` : '';
+
+  useEffect(() => {
+    if (!sent || !pendingUserId || session?.user.id !== pendingUserId || !session.user.email_confirmed_at) return;
+    navigate(`/login${next}`, { replace: true, state: { registrationConfirmed: true } });
+  }, [navigate, next, pendingUserId, sent, session]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -67,6 +76,7 @@ export default function RegisterPage() {
           { replace: true },
         );
       } else {
+        setPendingUserId(data.user?.id ?? null);
         setSent(true);
       }
     } catch (err) {
@@ -92,7 +102,7 @@ export default function RegisterPage() {
                 : 'Confirma tu correo y luego inicia sesión. Crearemos tu negocio automáticamente con los datos que ya capturaste; no tendrás que volver a escribir el formulario.'}
             </p>
           </div>
-          <p className="auth-signup"><Link to="/login">Volver a iniciar sesión</Link></p>
+          <p className="auth-signup"><Link to={`/login${next}`}>Volver a iniciar sesión</Link></p>
         </div>
       </AuthLayout>
     );

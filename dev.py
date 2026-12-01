@@ -15,7 +15,9 @@ CONFIG = ROOT / '.env'
 CONFIG_KEYS = ('SECRET_KEY', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD',
                'DB_SSLMODE', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY',
                'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_STORAGE_BUCKET_AVATARS',
+               'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS',
                'SUPABASE_STORAGE_MAX_BYTES', 'SUPABASE_STORAGE_ALLOWED_TYPES',
+               'THROTTLE_NEGOCIO_IMAGEN_SUBIDA',
                'CANJE_VALIDACION_SEGUNDOS', 'BENEFY_DB_MODE', 'LOCAL_DB_PASSWORD',
                'BENEF_AI_URL', 'BENEF_AI_SERVICE_TOKEN', 'BENEF_AI_TIMEOUT_SECONDS',
                'THROTTLE_BENEF_AI_CHAT', 'GEMINI_API_KEY', 'GEMINI_MODEL',
@@ -219,7 +221,7 @@ def main():
         if not args.local:
             raise ValueError('Las pruebas de base de datos requieren --local.')
         run(['up', '-d', '--wait', 'postgres'])
-        run(['run', '--rm', '--no-deps', 'backend', 'python', 'manage.py', 'test', '--noinput'])
+        run(['run', '--rm', '--no-deps', 'backend', 'python', 'manage.py', 'test', 'core.tests', '--noinput'])
     elif args.action in ('seed', 'seed-plan'):
         if args.action == 'seed' and args.local:
             run(['up', '-d', '--wait', 'postgres'])

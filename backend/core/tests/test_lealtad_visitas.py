@@ -1,6 +1,7 @@
 """Pruebas de visitas, QR y límite diario por negocio."""
 
 from datetime import datetime, timezone as dt_timezone
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.test import TestCase
@@ -94,6 +95,63 @@ class VisitasAPITests(TestCase):
             models.MovimientoPuntos.objects.get(tipo='otorgado').cantidad, 10,
         )
         self.assertEqual(models.CicloTarjeta.objects.get().sellos_actuales, 1)
+
+    def test_visita_nueva_genera_una_notificacion_resumida(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.registrar()
+        self.assertEqual(response.status_code, 201)
+
+        notificacion = models.Notificacion.objects.get()
+        self.assertEqual(notificacion.usuario, self.consumer)
+        self.assertEqual(notificacion.tipo, 'visita')
+        self.assertFalse(notificacion.leida)
+        self.assertIn(self.business.nombre, notificacion.titulo)
+        self.assertIn(self.business.nombre, notificacion.cuerpo)
+        self.assertIn('10 punto', notificacion.cuerpo)
+        self.assertIn('Sellos: +1 en 1 tarjeta', notificacion.cuerpo)
+
+    def test_visita_duplicada_no_genera_notificacion_nueva(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.registrar().status_code, 201)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.registrar()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['already_registered'])
+        self.assertEqual(
+            models.Notificacion.objects.filter(
+                usuario=self.consumer, tipo='visita',
+            ).count(),
+            1,
+        )
+
+    def test_notificacion_de_visita_solo_aparece_para_su_usuario(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.registrar().status_code, 201)
+
+        response = self.client.get('/api/v1/notificaciones/listar/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]['tipo'], 'visita')
+
+        self.client.force_authenticate(crear_usuario())
+        ajeno = self.client.get('/api/v1/notificaciones/listar/')
+        self.assertEqual(ajeno.status_code, 200)
+        self.assertEqual(ajeno.data, [])
+
+    def test_fallo_de_notificacion_no_revierte_la_visita(self):
+        with patch(
+            'core.services.notificaciones.models.Notificacion.objects.create',
+            side_effect=RuntimeError('fallo simulado de notificación'),
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.registrar()
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(models.RegistroActividad.objects.filter(
+            usuario=self.consumer, negocio=self.business, tipo='visita',
+        ).exists())
+        self.assertFalse(models.Notificacion.objects.exists())
 
     def test_duplicado_mismo_dia_responde_200_sin_beneficios(self):
         self.registrar()

@@ -3,6 +3,7 @@ import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider.tsx';
 import { api } from '../../lib/api.ts';
+import { planLabel } from '../../lib/planLabels.ts';
 import { membresiaDelNegocio, nombreRol } from '../../lib/portal.ts';
 import type {
   ActividadReciente,

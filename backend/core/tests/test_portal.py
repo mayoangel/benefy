@@ -191,6 +191,25 @@ class AislamientoSucursalTests(TestCase):
                     sorted(ids),
                 )
 
+    def test_canjes_sin_sucursal_solo_los_ve_el_dueno(self):
+        cupon = crear_cupon(self.consumer1, self.business, self.reward)
+        sin_sucursal = models.Canje.objects.create(
+            cupon=cupon, sucursal=None, negocio=self.business,
+            origen='cliente', metodo='visual',
+        )
+        owner = self.get(self.owner, '/api/v1/canjes/listar/')
+        self.assertEqual(len(owner.data), 3)
+        self.assertIn(
+            sin_sucursal.pk,
+            [fila['id'] for fila in owner.data],
+        )
+        for usuario in (self.supervisor, self.employee):
+            with self.subTest(usuario=usuario.correo):
+                response = self.get(usuario, '/api/v1/canjes/listar/')
+                ids = [fila['id'] for fila in response.data]
+                self.assertEqual(ids, [self.canje1.pk])
+                self.assertNotIn(sin_sucursal.pk, ids)
+
     def test_cupones_solo_dueno_ve_negocio_completo(self):
         owner = self.get(self.owner, '/api/v1/cupones-usuario/listar/')
         supervisor = self.get(self.supervisor, '/api/v1/cupones-usuario/listar/')
@@ -198,6 +217,20 @@ class AislamientoSucursalTests(TestCase):
         self.assertEqual(len(owner.data), 2)
         self.assertEqual(supervisor.data, [])
         self.assertEqual(employee.data, [])
+
+    def test_listado_propietario_normaliza_cupon_vencido(self):
+        vencido = crear_cupon(
+            self.consumer1, self.business, self.reward, dias=-1,
+        )
+        response = self.get(self.owner, '/api/v1/cupones-usuario/listar/')
+        self.assertEqual(response.status_code, 200)
+        fila = next(
+            item for item in response.data
+            if item['uuid'] == str(vencido.uuid)
+        )
+        self.assertEqual(fila['status'], 'vencido')
+        vencido.refresh_from_db()
+        self.assertEqual(vencido.status, 'vencido')
 
     def test_metricas_por_sucursal(self):
         crear_cupon(self.consumer1, self.business, self.reward)

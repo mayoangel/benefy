@@ -1,11 +1,9 @@
 """Métricas básicas del panel del negocio."""
 
-from datetime import datetime, time, timedelta
-
 from django.db.models import Count, Sum
 
 from core import models
-from core.utils.tiempo import zona_del_negocio
+from core.utils.tiempo import rango_utc_negocio
 
 
 def _resumen_periodo(negocio, visitas_base, canjes_base, desde, hasta, incluir_totales):

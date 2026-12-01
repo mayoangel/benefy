@@ -263,7 +263,7 @@ SUPABASE_PUBLISHABLE_KEY = os.getenv('SUPABASE_PUBLISHABLE_KEY', '')
 # Clave de servidor para Admin API y Storage. Nunca se expone al cliente.
 SUPABASE_SERVICE_ROLE_KEY = os.getenv('SUPABASE_SERVICE_ROLE_KEY', '').strip()
 
-# Avatares: el móvil sube a Supabase Storage y Django valida la URL y el objeto.
+# Buckets públicos; la escritura se limita con RLS o URLs firmadas emitidas por Django.
 SUPABASE_STORAGE_BUCKET_AVATARS = os.getenv(
     'SUPABASE_STORAGE_BUCKET_AVATARS', 'avatars',
 ).strip() or 'avatars'
@@ -345,6 +345,7 @@ REST_FRAMEWORK = {
         'cupon_canjear': os.getenv('THROTTLE_CUPON_CANJEAR', '30/min'),
         'cuenta_eliminar': os.getenv('THROTTLE_CUENTA_ELIMINAR', '5/hour'),
         'benef_ai_chat': os.getenv('THROTTLE_BENEF_AI_CHAT', '20/hour'),
+        'negocio_imagen_subida': os.getenv('THROTTLE_NEGOCIO_IMAGEN_SUBIDA', '20/hour'),
     },
 }
 

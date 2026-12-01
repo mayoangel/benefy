@@ -8,13 +8,15 @@ validaciones están en `backend/core/serializers.py`; el alcance de acceso, en
 
 | Entorno | Base de la API |
 | --- | --- |
-| Desarrollo y demostración | `http://localhost:8001/api/v1` |
+| Producción | `https://<api-host>/api/v1` |
+| Desarrollo local | `http://localhost:8001/api/v1` |
 | Dentro de la red Compose | `http://backend:8000/api/v1` |
 
 Todas las rutas de negocio requieren `Authorization: Bearer <access_token>` de
 Supabase y un perfil Benefy activo. La única excepción es el alta propia, que
 admite una identidad verificada sin perfil. Las sesiones de Django Admin no
-autentican la API. Consulta [autenticación y permisos](./autenticacion.md).
+autentican la API. Consulta
+[identidad y cuentas](./identidad-y-cuentas.md).
 
 ## Patrón CRUD
 
@@ -51,8 +53,8 @@ parcial.
 | Pago | `pago` | `pagos` |
 | Notificacion | `notificacion` | `notificaciones` |
 
-Los 16 recursos suman 80 rutas. Su existencia no concede todas las operaciones a
-todos los roles: pagos y suscripciones limitan la escritura al `admin_sistema`;
+La existencia de una ruta CRUD no concede todas las operaciones a todos los
+roles: pagos y suscripciones limitan la escritura al `admin_sistema`;
 el CRUD genérico de alianzas es de solo lectura y la gestión pasa por el flujo de
 dueños. Las escrituras genéricas de `registro-actividad`, `progreso-usuario`,
 `cupon-usuario`, `canje` y `alianza` responden `405`; esos datos solo se crean o
@@ -79,9 +81,8 @@ públicas de Storage.
 | POST | `/api/v1/negocios/{id}/benef-ai/chat/` | Chat de solo lectura con Benef AI; exige membresía y rate limit |
 | PATCH | `/api/v1/usuario/rol/{id}/` | Cambiar `rol` o `is_active`; solo `admin_sistema` |
 
-Hay 123 rutas de API en total. El login, registro de identidad, refresh y logout
-ocurren en Supabase Auth, no bajo `/api/v1`. `usuario/crear/` crea el perfil
-Benefy después del login.
+El login, registro de identidad, refresh y logout ocurren en Supabase Auth, no
+bajo `/api/v1`. `usuario/crear/` crea el perfil Benefy después del login.
 
 ### Perfil propio
 
@@ -94,13 +95,16 @@ Content-Type: application/json
 ```
 
 Solo admite `nombre`, `apellido`, `telefono` y `foto_perfil`. El correo es la
-identidad de Supabase y es de solo lectura en el MVP. Enviar `correo`, `rol`,
+identidad de Supabase y es de solo lectura. Enviar `correo`, `rol`,
 `supabase_uid`, `qr_token` o `is_active` responde `400`.
 
 La foto debe ser una URL pública del bucket de avatares de Supabase Storage,
-dentro de la carpeta del `supabase_uid` autenticado. Django valida host, bucket,
-carpeta, tipo MIME y tamaño mediante una petición `HEAD`. El contrato y las
-políticas RLS están en [avatares en Supabase Storage](./supabase-storage-avatares.md).
+dentro de la carpeta del `supabase_uid` autenticado. Django descarga y valida
+los bytes reales, el MIME, el tamaño y las dimensiones antes de guardar la URL.
+Al reemplazar o quitar la foto, intenta eliminar el objeto anterior después del
+commit si ningún otro perfil lo referencia. El contrato, las políticas RLS y la
+limpieza periódica están en
+[avatares en Supabase Storage](./supabase-storage-avatares.md).
 
 ### Baja de cuenta
 
@@ -124,7 +128,7 @@ Rechaza con `409`:
 - `propietario_activo`: el usuario es el único propietario activo de uno o más negocios activos;
 - `cuenta_admin`: una cuenta `admin_sistema` no puede autoeliminarse.
 
-Procedimiento completo en [eliminación de cuenta](./eliminacion-cuenta.md).
+Procedimiento completo en [baja de cuenta](./identidad-y-cuentas.md#baja-de-cuenta).
 
 `GET /api/v1/mi/contexto/` es la fuente de verdad del portal: devuelve `usuario`,
 `es_admin_sistema`, `puede_portal`, `membresias`, `negocios` y `sucursales`, con
@@ -142,7 +146,7 @@ caracteres. Rechaza `admin_sistema` y consumidores sin membresía. Aplica
 `THROTTLE_BENEF_AI_CHAT` (20/hour por defecto) y reenvía a Benef AI con firma
 HMAC-SHA256, timestamp y token de servicio. La respuesta es
 `{"answer": "...", "tools_used": ["metricas"]}`. Los detalles de arquitectura,
-errores y configuración están en [Benef AI en el dashboard](./benef-ai-chat.md).
+errores y configuración están en [Benef AI](../benef-ai/README.md).
 
 ## Planes y límites
 
@@ -161,7 +165,7 @@ Crear o reactivar recursos por encima del plan responde `403`:
 
 Aplica a sucursales, tarjetas de sellos (`Dinamica` tipo `sellos`), recompensas,
 supervisores y empleados. Los recursos inactivos no consumen cupo. Reglas y
-política de downgrade en [planes Free y Premium](./planes-free-premium.md).
+política de downgrade en [planes y facturación](./planes-y-facturacion.md).
 
 ## Suscripción y facturación Sandbox
 
@@ -179,7 +183,7 @@ consumidores reciben `403`.
 El precio nunca se acepta desde React: solo el intervalo. Un intento con Premium
 vigente responde `409 premium_activo`. El webhook rechaza firmas inválidas y
 eventos `livemode=true`. Detalle de estados, gracia y Customer Portal en
-[Facturación Stripe Sandbox](./facturacion-stripe-sandbox.md).
+[Planes y facturación](./planes-y-facturacion.md#stripe-sandbox).
 
 ## Registro comercial
 
@@ -193,6 +197,37 @@ permite una vez por UUID de Supabase; los reintentos devuelven el mismo negocio
 con `ya_existia: true`. Los metadatos aportan datos, nunca roles ni permisos.
 Códigos: `sin_registro_comercial`, `registro_incompleto`, `registro_invalido`,
 `perfil_requiere_vinculacion`, `correo_negocio_en_uso`.
+
+## Imágenes de negocio
+
+| Método | Ruta | Acceso |
+| --- | --- | --- |
+| POST | `/api/v1/negocios/{id}/imagenes/subida/` | Dueño del negocio o `admin_sistema`; solicita autorización de subida |
+
+La solicitud declara el tipo de imagen, el MIME y el tamaño local:
+
+```json
+{"tipo":"logo","content_type":"image/webp","size_bytes":240000}
+```
+
+La respuesta incluye `bucket`, `path`, `token`, `public_url`, `content_type`,
+`max_bytes` y `expires_in`. El cliente usa `bucket`, `path` y `token` con
+`supabase.storage.from(bucket).uploadToSignedUrl(path, token, archivo,
+{contentType, upsert: false})`. Luego debe guardar `public_url` en el campo
+correspondiente mediante `PATCH /api/v1/negocio/actualizar/{id}/`.
+La creación inicial del negocio no acepta `logo_url` ni `banner_url`; se debe
+crear primero el negocio y solicitar la firma usando su ID.
+
+La firma se crea únicamente después de verificar que el usuario puede
+administrar el negocio. Los permisos de subida directa a ese bucket no se
+conceden a `anon` ni a todos los usuarios `authenticated`; consulta
+[imágenes de negocio en Supabase Storage](./supabase-storage-negocios.md).
+Formatos permitidos, tamaño máximo y vigencia se devuelven en la respuesta; el
+backend vuelve a verificar host, ruta, contenido real, tipo, tamaño y
+dimensiones (hasta 4096 px por lado y 16 megapíxeles) al guardar la URL. Al
+reemplazar o borrar imágenes, la limpieza se ejecuta tras el commit y conserva
+cualquier objeto todavía referenciado. El límite de solicitudes predeterminado
+es 20 por hora y usuario.
 
 ## Operaciones del portal
 
@@ -282,7 +317,7 @@ El administrador puede consultar, pero no responder por los negocios.
 Todos los usuarios activos pueden consumir. El acceso a un negocio se obtiene
 exclusivamente por una membresía activa. El alias `admin` se acepta
 temporalmente en membresías y se guarda como `supervisor`. La matriz completa
-está en [autenticación](./autenticacion.md#matriz-de-permisos).
+está en [identidad y cuentas](./identidad-y-cuentas.md#roles-y-permisos).
 
 ## Motor de lealtad
 
@@ -331,8 +366,17 @@ incluyen `sucursal_nombre`. El catálogo agrega `slug`, `descripcion`, `direccio
 `negocio_logo_url`, `uuid`, `titulo_beneficio`, `descripcion_beneficio`,
 `tipo_beneficio`, `descuento_beneficio`, `condiciones_beneficio`,
 `costo_pagado`, `fecha_emision` y `fecha_expiracion`.
+
+Los listados de cupones normalizan a `vencido` los cupones disponibles cuya
+fecha de expiración ya pasó; la operación es idempotente y no devuelve puntos.
+También puede ejecutarse desde el backend con
+`python manage.py expirar_cupones [--dry-run] [--usuario ID] [--negocio ID]`.
+
 `GET /api/v1/notificaciones/listar/` incluye `cuerpo`, `leida` y `fecha_envio`
-para que la bandeja móvil no dependa de datos locales.
+para que la bandeja móvil no dependa de datos locales. El endpoint solo devuelve
+las notificaciones del usuario autenticado. El backend crea avisos `visita` al
+registrar una visita nueva y `cupon` al emitir un cupón por puntos o por
+recompensa meta; no hay notificaciones push.
 
 ### Resolver QR antes de registrar
 
@@ -388,7 +432,14 @@ devuelve `409 conflicto_idempotencia`.
 ```http
 POST /api/v1/cupones/9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d/canjear/
 Authorization: Bearer <access_token>
+
+{"sucursal": 3}
 ```
+
+El cuerpo es opcional. Si se envía `sucursal`, debe existir, pertenecer al negocio
+del cupón y estar activa. Si se omite, el backend solo deduce la sucursal cuando
+el negocio tiene exactamente una sucursal activa; con varias o ninguna queda
+`null`.
 
 El canje responde con `token_validacion`, `expira_en`, `servidor_ahora` y
 `duracion_segundos`. El cupón queda `canjeado` en la misma transacción y no
@@ -407,6 +458,9 @@ puede reactivarse.
 | `cupon_no_disponible` | 409 | Cupón canjeado, anulado o vencido |
 | `cupon_no_encontrado` | 404 | UUID inexistente |
 | `cupon_ajeno` | 403 | Cupón de otro usuario |
+| `sucursal_invalida` | 400 | Identificador de sucursal no válido |
+| `sucursal_no_encontrada` | 404 | Sucursal inexistente o de otro negocio |
+| `sucursal_inactiva` | 403 | Sucursal inactiva |
 | `conflicto_idempotencia` | 409 | Clave reutilizada con otros parámetros |
 | `saldo_negativo` | 409 | Ajuste que dejaría saldo negativo |
 | `alianza_vencida` | 409 | Alianza fuera de vigencia |

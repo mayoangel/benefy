@@ -1,14 +1,12 @@
 # Documentación
 
-Documentación funcional y técnica de Benefy. La ejecución y el estado del
-proyecto están en el [README raíz](../README.md); cada subproyecto mantiene su
-propia guía.
+Documentación de producción de Benefy. Cada subproyecto mantiene su propia guía
+de instalación, configuración y despliegue.
+
+## Documentación transversal
 
 | Documento | Contenido |
 | --- | --- |
-| [Autenticación y permisos](./autenticacion.md) | Supabase Auth, sesión web, onboarding, roles y matriz de acceso |
-| [Eliminación de cuenta](./eliminacion-cuenta.md) | Baja, anonimización, bloqueo de propietarios y reintentos |
-| [Avatares en Supabase Storage](./supabase-storage-avatares.md) | Bucket, RLS, contrato de URL y validación |
 | [API](./api.md) | Rutas, permisos, payloads, errores y límites implementados |
 | [Benef AI en el dashboard](./benef-ai-chat.md) | Proxy Django, autenticación HMAC, tools y chat React |
 | [Aplicación móvil](./movil.md) | Pantallas, endpoints, caché, configuración y verificación Expo |
@@ -21,8 +19,18 @@ propia guía.
 | [Dataset de presentación](./demo-dataset.md) | Cuentas, negocios, respaldo e inicialización protegida |
 | [Benefy SRS.pdf](./Benefy%20SRS.pdf) | Especificación de requisitos de software, revisión 1.0 |
 
-El SRS describe requisitos de producto, no funcionalidades terminadas. Las
-diferencias vigentes están resumidas en el
-[README raíz](../README.md#diferencias-con-el-srs). Los informes de validación
-no se versionan: las pruebas vigentes son la suite de Django (`backend/README.md`)
-y el typecheck/build del frontend.
+## Guías por componente
+
+| Guía | Contenido |
+| --- | --- |
+| [Backend](../backend/README.md) | API Django, configuración, comandos y pruebas |
+| [Frontend web](../frontend-web/README.md) | Portal React, build y despliegue estático |
+| [Aplicación móvil](../mobile-app/README.md) | Pantallas, endpoints, configuración y publicación Expo |
+| [Benef AI](../benef-ai/README.md) | Contrato `/chat`, HMAC, tools, despliegue y pruebas |
+
+## Desarrollo
+
+| Documento | Contenido |
+| --- | --- |
+| [Desarrollo local y demostración](./desarrollo-local.md) | Compose, launcher, dataset de demo y pruebas locales |
+| [Archivo histórico](./archive/README.md) | SRS y material fuera de la operación vigente |

@@ -240,7 +240,7 @@ export function ScanResultScreen() {
   if (!result) {
     return <Screen title="Resultado del registro">
       <Notice title="No hay una visita reciente" message="Escanea el QR del negocio para registrar tu visita." />
-      <Button label="Volver al escáner" onPress={() => router.replace('/register')} />
+      <Button label="Volver al escáner" onPress={() => router.dismissTo('/register')} />
     </Screen>;
   }
   const negocio = resolution?.negocio;
@@ -266,11 +266,11 @@ export function ScanResultScreen() {
     </Card>}
     <Button label="Escanear otro negocio" icon="qr-code-scanner" onPress={() => {
       clear();
-      router.replace('/register');
+      router.dismissTo('/register');
     }} />
     <Button label="Volver al inicio" kind="quiet" onPress={() => {
       clear();
-      router.replace('/');
+      router.navigate('/');
     }} />
   </Screen>;
 }
@@ -280,7 +280,7 @@ export function ScanErrorScreen() {
   const message = detalle || scanErrors[codigo ?? ''] || 'No se pudo registrar la visita.';
   return <Screen title="No se pudo leer el código">
     <Notice title="Código rechazado" message={message} />
-    <Button label="Volver a escanear" onPress={() => router.replace('/register')} />
+    <Button label="Volver a escanear" onPress={() => router.dismissTo('/register')} />
   </Screen>;
 }
 

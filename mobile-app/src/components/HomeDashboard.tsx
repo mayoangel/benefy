@@ -1,6 +1,7 @@
 import { createThemedStyles, useBenefyTheme } from '../theme';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { responsiveStyles, useWideLayout } from './responsive';
 
 export type HomeBusiness = {
   id: number;
@@ -49,6 +50,7 @@ export default function HomeDashboard({
 }: HomeDashboardProps) {
   const { colors } = useBenefyTheme();
   const styles = useStyles();
+  const wide = useWideLayout();
   return (
     <View style={styles.dashboard}>
       <View>
@@ -100,32 +102,33 @@ export default function HomeDashboard({
         </Pressable>
       </View>}
 
-      {businesses.map(business => (
-        <Pressable key={business.id} accessibilityRole="button"
-          accessibilityLabel={`${business.nombre}, ${business.puntos} puntos, ${business.meta ? `${business.sellos} de ${business.meta} sellos` : 'sin tarjeta activa'}`}
-          accessibilityHint="Abre la información del negocio"
-          onPress={() => onBusiness(business.id)}
-          style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
-          <View style={styles.merchantHeading}>
-            <BusinessLogo business={business} />
-            <View style={styles.flex}>
-              <Text accessibilityRole="header" style={styles.merchantName}>{business.nombre}</Text>
-              <Text style={styles.description}>{business.categoria}</Text>
-            </View>
-            <MaterialIcons name="chevron-right" size={24} color={colors.muted} />
-          </View>
-
-          <View style={styles.metrics}>
-            <View style={styles.metric}>
-              <View style={styles.row}>
-                <Text style={[styles.description, styles.flex]}>Tarjeta de sellos</Text>
-                <MaterialIcons name="loyalty" size={16} color={colors.green} />
+      {businesses.length > 0 && <View style={wide ? responsiveStyles.grid : styles.dashboard}>
+        {businesses.map(business => (
+          <Pressable key={business.id} accessibilityRole="button"
+            accessibilityLabel={`${business.nombre}, ${business.puntos} puntos, ${business.meta ? `${business.sellos} de ${business.meta} sellos` : 'sin tarjeta activa'}`}
+            accessibilityHint="Abre la información del negocio"
+            onPress={() => onBusiness(business.id)}
+            style={({ pressed }) => [styles.card, wide && responsiveStyles.gridItem, pressed && styles.pressed]}>
+            <View style={styles.merchantHeading}>
+              <BusinessLogo business={business} />
+              <View style={styles.flex}>
+                <Text accessibilityRole="header" style={styles.merchantName}>{business.nombre}</Text>
+                <Text style={styles.description}>{business.categoria}</Text>
               </View>
-              <Text style={styles.metricValue}>
-                {business.meta ? `${business.sellos} de ${business.meta} sellos` : 'Sin tarjeta activa'}
-              </Text>
-              {business.meta && <View style={styles.track}>
-                <View style={[styles.fill, { width: `${Math.min(business.sellos / business.meta, 1) * 100}%` }]} />
+              <MaterialIcons name="chevron-right" size={24} color={colors.muted} />
+            </View>
+
+            <View style={styles.metrics}>
+              <View style={styles.metric}>
+                <View style={styles.row}>
+                  <Text style={[styles.description, styles.flex]}>Tarjeta de sellos</Text>
+                  <MaterialIcons name="loyalty" size={16} color={colors.green} />
+                </View>
+                <Text style={styles.metricValue}>
+                  {business.meta ? `${business.sellos} de ${business.meta} sellos` : 'Sin tarjeta activa'}
+                </Text>
+                {business.meta && <View style={styles.track}>
+                  <View style={[styles.fill, { width: `${Math.min(business.sellos / business.meta, 1) * 100}%` }]} />
               </View>}
             </View>
             <View style={styles.metric}>
@@ -139,6 +142,7 @@ export default function HomeDashboard({
           </View>
         </Pressable>
       ))}
+      </View>}
 
       <View style={styles.actions}>
         <Pressable accessibilityRole="button" onPress={onCoupons}

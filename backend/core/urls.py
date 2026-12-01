@@ -11,6 +11,7 @@ from core import (
     views_operaciones,
     views_planes,
     views_portal,
+    views_storage,
 )
 
 app_name = "core"
@@ -19,6 +20,7 @@ urlpatterns = [
     path("v1/autenticacion/perfil/", views.PerfilAPIView.as_view(), name="autenticacion-perfil"),
     path("v1/mi/cuenta/eliminar/", views.EliminarCuentaAPIView.as_view(), name="mi-cuenta-eliminar"),
     path("v1/onboarding/comercial/", views_onboarding.CompletarRegistroComercialAPIView.as_view(), name="onboarding-comercial"),
+    path("v1/negocios/<int:pk>/imagenes/subida/", views_storage.NegocioImagenSubidaAPIView.as_view(), name="negocio-imagen-subida"),
 
     # Motor de lealtad
     path("v1/visitas/resolver/", views_lealtad.ResolverVisitaAPIView.as_view(), name="visita-resolver"),
@@ -28,6 +30,8 @@ urlpatterns = [
     path("v1/mi/historial/", views_lealtad.HistorialAPIView.as_view(), name="mi-historial"),
     path("v1/negocios/<int:pk>/catalogo/", views_lealtad.CatalogoAPIView.as_view(), name="negocio-catalogo"),
     path("v1/negocios/<int:pk>/benef-ai/chat/", views_benef_ai.BenefAIChatAPIView.as_view(), name="negocio-benef-ai-chat"),
+    path("v1/negocios/<int:pk>/benef-ai/contexto/", views_benef_ai.BenefAIContextoAPIView.as_view(), name="negocio-benef-ai-contexto"),
+    path("v1/negocios/<int:pk>/benef-ai/analitica/", views_benef_ai.BenefAIAnaliticaAPIView.as_view(), name="negocio-benef-ai-analitica"),
     path("v1/negocios/descubrir/", views_lealtad.DirectorioNegociosAPIView.as_view(), name="negocios-descubrir"),
     path("v1/cupones/adquirir/", views_lealtad.AdquirirCuponAPIView.as_view(), name="cupon-adquirir"),
     path("v1/cupones/<uuid:uuid>/canjear/", views_lealtad.CanjearCuponAPIView.as_view(), name="cupon-canjear"),

@@ -48,6 +48,7 @@ Mínimas:
 | `SUPABASE_STORAGE_BUCKET_NEGOCIOS` | Bucket público de logos y banners; por defecto `business-assets` |
 | `SUPABASE_STORAGE_MAX_BYTES` | Límite de imágenes; por defecto 5 MB |
 | `SUPABASE_STORAGE_ALLOWED_TYPES` | `image/jpeg,image/png,image/webp` |
+| `THROTTLE_NEGOCIO_IMAGEN_SUBIDA` | Solicitudes de firma; por defecto `20/hour` |
 | `CORS_ALLOWED_ORIGINS` | Dominio del portal web |
 | `CSRF_TRUSTED_ORIGINS` | Dominio del portal y del API |
 | `FRONTEND_URL` | Redirecciones de Stripe Sandbox |

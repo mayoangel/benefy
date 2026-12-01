@@ -1,25 +1,27 @@
 import { createThemedStyles, useBenefyTheme } from '../theme';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { router, useLocalSearchParams, useSegments } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react';
 import {
-  Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
+  Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BusinessMark } from '../components/BusinessMark';
+import { CouponDetailPanel } from '../components/CouponDetailPanel';
+import { useWideLayout } from '../components/responsive';
 import { DisplayQr } from '../components/DisplayQr';
 import { DetailTicket } from '../components/DetailTicket';
 import {
   useBilleteraQuery,
   useCanjearCuponMutation,
+  useCatalogoQuery,
   useCuponesQuery,
   useHistorialQuery,
   useMarcarNotificacionMutation,
   useMarcarTodasNotificacionesMutation,
   useNotificacionesQuery,
 } from './queries';
-import type { Cupon } from '../lib/api';
+import { ApiError, resolverSucursalInicial, type Cupon, type Tarjeta } from '../lib/api';
 import {
   cuponDisponible,
   estadoCupon,
@@ -35,6 +37,8 @@ const puedeUsar = cuponDisponible;
 const statusLabel = estadoCupon;
 
 export function WalletScreen() {
+  const [selectedCouponId, setSelectedCouponId] = useState<string>();
+  const closeCoupon = useCallback(() => setSelectedCouponId(undefined), []);
   const { colors } = useBenefyTheme();
   const walletStyles = useWalletStyles();
   const styles = useUiStyles();
@@ -67,9 +71,10 @@ export function WalletScreen() {
     </Screen>;
   }
 
-  return <Screen title="Mi cartera" subtitle="Benefy Club" tabs headerActions={<>
-    <WalletShortcut icon="receipt-long" label="Historial de movimientos" onPress={() => router.push('/history')} />
-    <WalletShortcut icon="notifications-none" label="Notificaciones" onPress={() => router.push('/notifications')} />
+  return <CouponListScreen selectedCoupon={allCoupons.find(coupon => coupon.uuid === selectedCouponId)}
+    onCloseCoupon={closeCoupon} title="Mi cartera" subtitle="Benefy Club" tabs headerActions={<>
+    <WalletShortcut icon="history" label="Historial de movimientos" onPress={() => router.push('/(tabs)/(wallet)/history')} />
+    <WalletShortcut icon="notifications-none" label="Notificaciones" onPress={() => router.push('/(tabs)/(wallet)/notifications')} />
   </>} scroll={{
     refreshControl: <RefreshControl refreshing={billetera.isFetching || cupones.isFetching}
       onRefresh={() => { void billetera.refetch(); void cupones.refetch(); }}
@@ -106,7 +111,7 @@ export function WalletScreen() {
           </View>
         </View>}
         <Pressable accessibilityRole="button" accessibilityLabel={`Ver catálogo de ${item.nombre}`}
-          onPress={() => router.push({ pathname: '/shop/[id]', params: { id: String(item.id) } })}
+          onPress={() => router.push({ pathname: '/(tabs)/(wallet)/shop/[id]', params: { id: String(item.id) } })}
           style={({ pressed }) => [walletStyles.catalog, pressed && styles.dim]}>
           <MaterialIcons name="redeem" size={18} color={colors.onMint} />
           <Text style={[walletStyles.link, walletStyles.catalogText]}>Ver catálogo y canjear</Text>
@@ -141,11 +146,11 @@ export function WalletScreen() {
     </ScrollView>}
     {visible.length === 0 && <Notice title={section === 'Disponibles' ? 'No hay cupones disponibles' : 'No hay cupones en el historial'}
       message={business !== 'Todos' && group.length > 0 ? 'Selecciona otro comercio para ver más cupones.' : undefined} />}
-    {visible.map(coupon => <WalletTicket key={coupon.uuid} coupon={coupon} />)}
-  </Screen>;
+    {visible.map(coupon => <WalletTicket key={coupon.uuid} coupon={coupon} onDetail={() => setSelectedCouponId(coupon.uuid)} />)}
+  </CouponListScreen>;
 }
 
-function WalletShortcut({ icon, label, onPress }: { icon: 'receipt-long' | 'notifications-none'; label: string; onPress: () => void }) {
+function WalletShortcut({ icon, label, onPress }: { icon: 'history' | 'notifications-none'; label: string; onPress: () => void }) {
   const { colors } = useBenefyTheme();
   const walletStyles = useWalletStyles();
   const styles = useUiStyles();
@@ -156,6 +161,12 @@ function WalletShortcut({ icon, label, onPress }: { icon: 'receipt-long' | 'noti
 }
 
 export function CouponsScreen() {
+  const { coupon: openedCouponId } = useLocalSearchParams<{ coupon?: string }>();
+  const [selectedCouponId, setSelectedCouponId] = useState<string>();
+  const closeCoupon = useCallback(() => {
+    setSelectedCouponId(undefined);
+    if (openedCouponId) router.setParams({ coupon: undefined });
+  }, [openedCouponId]);
   const cupones = useCuponesQuery();
   if (cupones.isLoading) return <Screen title="Mis cupones"><Skeleton /></Screen>;
   if (cupones.isError) return <Screen title="Mis cupones">
@@ -164,17 +175,20 @@ export function CouponsScreen() {
   const items = cupones.data ?? [];
   const disponibles = items.filter(puedeUsar);
   const historial = items.filter(item => !puedeUsar(item));
-  return <Screen title="Mis cupones" subtitle="Disponibles e historial">
+  return <CouponListScreen selectedCoupon={items.find(coupon => coupon.uuid === (selectedCouponId ?? openedCouponId))}
+    onCloseCoupon={closeCoupon} title="Mis cupones" subtitle="Disponibles e historial">
     {items.length === 0 && <Notice title="Aún no tienes cupones" message="Adquiere una recompensa desde el catálogo de un negocio." />}
     {disponibles.length > 0 && <Heading>Disponibles</Heading>}
-    {disponibles.map(coupon => <WalletTicket key={coupon.uuid} coupon={coupon} />)}
+    {disponibles.map(coupon => <WalletTicket key={coupon.uuid} coupon={coupon} onDetail={() => setSelectedCouponId(coupon.uuid)} />)}
     {historial.length > 0 && <Heading>Historial</Heading>}
-    {historial.map(coupon => <WalletTicket key={coupon.uuid} coupon={coupon} />)}
+    {historial.map(coupon => <WalletTicket key={coupon.uuid} coupon={coupon} onDetail={() => setSelectedCouponId(coupon.uuid)} />)}
     <Button label="Ir a mi cartera" kind="quiet" onPress={() => router.navigate('/wallet')} />
-  </Screen>;
+  </CouponListScreen>;
 }
 
 export function BusinessCouponsScreen() {
+  const [selectedCouponId, setSelectedCouponId] = useState<string>();
+  const closeCoupon = useCallback(() => setSelectedCouponId(undefined), []);
   const params = useLocalSearchParams<{ id?: string }>();
   const negocioId = Number(params.id);
   const cupones = useCuponesQuery();
@@ -184,20 +198,50 @@ export function BusinessCouponsScreen() {
   </Screen>;
   const items = (cupones.data ?? []).filter(item => item.negocio === negocioId);
   const nombre = items[0]?.negocio_nombre;
-  return <Screen title="Tus cupones" subtitle={nombre ?? undefined}>
+  return <CouponListScreen selectedCoupon={items.find(coupon => coupon.uuid === selectedCouponId)}
+    onCloseCoupon={closeCoupon} title="Tus cupones" subtitle={nombre ?? undefined}>
     {items.length === 0 && <Notice title="Aún no tienes cupones de este negocio" />}
-    {items.map(coupon => <WalletTicket key={coupon.uuid} coupon={coupon} />)}
-  </Screen>;
+    {items.map(coupon => <WalletTicket key={coupon.uuid} coupon={coupon} onDetail={() => setSelectedCouponId(coupon.uuid)} />)}
+  </CouponListScreen>;
 }
 
-function WalletTicket({ coupon }: { coupon: Cupon }) {
+function CouponListScreen({ selectedCoupon, onCloseCoupon, ...screen }: ComponentProps<typeof Screen> & {
+  selectedCoupon?: Cupon;
+  onCloseCoupon: () => void;
+}) {
+  const styles = useUiStyles();
+  const wide = useWideLayout();
+  return <View style={styles.flex}>
+    <View style={styles.flex} accessibilityElementsHidden={!!selectedCoupon}
+      importantForAccessibility={selectedCoupon ? 'no-hide-descendants' : 'auto'}>
+      <Screen {...screen} />
+    </View>
+    {selectedCoupon && <CouponDetailPanel wide={wide} onClose={onCloseCoupon}
+      footer={<CouponRedeemAction coupon={selectedCoupon} onPrepare={onCloseCoupon} />}>
+      <CouponDetails coupon={selectedCoupon} />
+    </CouponDetailPanel>}
+  </View>;
+}
+
+function useCouponPaths() {
+  const segments = useSegments();
+  return segments.includes('(home)') ? {
+    list: '/(tabs)/(home)/coupons',
+    redeem: '/(tabs)/(home)/redeem/[id]',
+  } as const : {
+    list: '/(tabs)/(wallet)/coupons',
+    redeem: '/(tabs)/(wallet)/redeem/[id]',
+  } as const;
+}
+
+function WalletTicket({ coupon, onDetail }: { coupon: Cupon; onDetail: () => void }) {
   const styles = useUiStyles();
   const walletStyles = useWalletStyles();
   const status = statusLabel(coupon);
   const available = status === 'Disponible';
-  const detail = () => router.push({ pathname: '/coupon/[id]', params: { id: coupon.uuid } });
+  const paths = useCouponPaths();
   return <View style={walletStyles.ticket}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Ver detalle de ${coupon.titulo_beneficio}`} onPress={detail}
+    <Pressable accessibilityRole="button" accessibilityLabel={`Ver detalle de ${coupon.titulo_beneficio}`} onPress={onDetail}
       style={({ pressed }) => [walletStyles.ticketHead, pressed && styles.dim]}>
       <BusinessMark nombre={businessName(coupon)} logoUrl={coupon.negocio_logo_url} size={54} />
       <View style={styles.flex}>
@@ -221,15 +265,12 @@ function WalletTicket({ coupon }: { coupon: Cupon }) {
       </View>
       <Button icon={available ? 'qr-code' : 'chevron-right'} label={available ? 'Mostrar QR' : 'Ver detalle'}
         kind={available ? 'primary' : 'quiet'}
-        onPress={available ? () => router.push({ pathname: '/redeem/[id]', params: { id: coupon.uuid } }) : detail} />
+        onPress={available ? () => router.push({ pathname: paths.redeem, params: { id: coupon.uuid } }) : onDetail} />
     </View>
   </View>;
 }
 
 export function CouponScreen() {
-  const { colors } = useBenefyTheme();
-  const styles = useUiStyles();
-  const walletStyles = useWalletStyles();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const cupones = useCuponesQuery();
   const coupon = cupones.data?.find(item => item.uuid === id);
@@ -237,13 +278,31 @@ export function CouponScreen() {
   if (cupones.isError || !coupon) return <Screen title="Detalle del cupón">
     <Notice title="Este cupón ya no está disponible" retry={() => void cupones.refetch()} />
   </Screen>;
-  const status = statusLabel(coupon);
-  const available = status === 'Disponible';
-  return <Screen title="Detalle del cupón" footer={available && <View style={{ paddingHorizontal: 16, paddingVertical: 10,
+  return <Screen title="Detalle del cupón" footer={<CouponRedeemAction coupon={coupon} />}>
+    <CouponDetails coupon={coupon} />
+  </Screen>;
+}
+
+function CouponRedeemAction({ coupon, onPrepare }: { coupon: Cupon; onPrepare?: () => void }) {
+  const { colors } = useBenefyTheme();
+  const paths = useCouponPaths();
+  if (!puedeUsar(coupon)) return null;
+  return <View style={{ paddingHorizontal: 16, paddingVertical: 10,
     backgroundColor: colors.panel, borderTopWidth: 1, borderTopColor: colors.line }}>
-    <Button icon="qr-code" label="Preparar canje" onPress={() => router.push({ pathname: '/redeem/[id]', params: { id: coupon.uuid } })} />
-  </View>}>
-    <DetailTicket title={coupon.titulo_beneficio} subtitle={businessName(coupon)} status={status} available={available}>
+    <Button icon="qr-code" label="Preparar canje" onPress={() => {
+      onPrepare?.();
+      router.push({ pathname: paths.redeem, params: { id: coupon.uuid } });
+    }} />
+  </View>;
+}
+
+function CouponDetails({ coupon }: { coupon: Cupon }) {
+  const { colors } = useBenefyTheme();
+  const styles = useUiStyles();
+  const walletStyles = useWalletStyles();
+  const status = statusLabel(coupon);
+  return <View style={walletStyles.couponPanelContent}>
+    <DetailTicket title={coupon.titulo_beneficio} subtitle={businessName(coupon)} status={status} available={status === 'Disponible'}>
       <View style={walletStyles.inline}>
         <BusinessMark nombre={businessName(coupon)} logoUrl={coupon.negocio_logo_url} size={44} />
         <View style={styles.flex}><Copy>{coupon.descripcion_beneficio}</Copy></View>
@@ -255,33 +314,41 @@ export function CouponScreen() {
       {coupon.condiciones_beneficio && <Copy>{coupon.condiciones_beneficio}</Copy>}
     </DetailTicket>
     <Card><Heading>Condiciones</Heading><Copy>Presenta el código en el comercio. El canje es de un solo uso y se valida en el servidor.</Copy></Card>
-  </Screen>;
+  </View>;
 }
 
-const qrSeconds = 60;
+function formatQrTime(seconds: number) {
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
+  return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+}
 
 export function RedeemScreen() {
   const { colors } = useBenefyTheme();
+  const wide = useWideLayout();
   const styles = useUiStyles();
   const walletStyles = useWalletStyles();
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const paths = useCouponPaths();
   const cupones = useCuponesQuery();
   const canjear = useCanjearCuponMutation();
+  const coupon = cupones.data?.find(item => item.uuid === id);
+  const catalogo = useCatalogoQuery(coupon?.negocio ?? undefined);
+  const [sucursalId, setSucursalId] = useState<number>();
   const [resultado, setResultado] = useState<Awaited<ReturnType<typeof canjear.mutateAsync>>>();
   const [error, setError] = useState('');
-  const [seconds, setSeconds] = useState(qrSeconds);
-  const coupon = cupones.data?.find(item => item.uuid === id);
+  const [now, setNow] = useState(Date.now);
+  const [showUsedPanel, setShowUsedPanel] = useState(false);
+  const closeUsedPanel = useCallback(() => setShowUsedPanel(false), []);
   const status = coupon ? statusLabel(coupon) : undefined;
 
   useEffect(() => {
     if (!resultado) return;
-    const deadline = Date.now() + resultado.canje.duracion_segundos * 1000;
-    const tick = () => {
-      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-      setSeconds(remaining);
-    };
-    tick();
-    const timer = setInterval(tick, 500);
+    const deadline = Date.parse(resultado.canje.expira_en);
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= deadline) clearInterval(timer);
+    }, 500);
     return () => clearInterval(timer);
   }, [resultado]);
 
@@ -290,30 +357,80 @@ export function RedeemScreen() {
     <Notice title="Este cupón ya no está disponible" retry={() => void cupones.refetch()} />
   </Screen>;
 
+  const sucursales = catalogo.data?.sucursales ?? [];
+  const seleccionValida = sucursalId !== undefined && sucursales.some(s => s.id === sucursalId) ? sucursalId : undefined;
+  const sucursalEfectiva = seleccionValida ?? resolverSucursalInicial(sucursales);
+  const sucursalNombre = sucursales.find(s => s.id === sucursalEfectiva)?.nombre;
+  const faltaSeleccion = sucursales.length > 1 && sucursalEfectiva === undefined;
+
   const generar = () => {
     setError('');
-    canjear.mutate(coupon.uuid, {
-      onSuccess: data => { setResultado(data); setSeconds(data.canje.duracion_segundos); },
-      onError: err => setError(err instanceof Error ? err.message : 'No se pudo iniciar el canje.'),
+    canjear.mutate({ uuid: coupon.uuid, sucursal: sucursalEfectiva }, {
+      onSuccess: data => { setNow(Date.now()); setResultado(data); },
+      onError: err => {
+        if (err instanceof ApiError && (
+          err.codigo === 'sucursal_invalida'
+          || err.codigo === 'sucursal_no_encontrada'
+          || err.codigo === 'sucursal_inactiva'
+        )) {
+          setError(err.codigo === 'sucursal_inactiva'
+            ? 'La sucursal seleccionada está inactiva. Elige otra sucursal.'
+            : 'La sucursal seleccionada ya no está disponible. Actualizamos la lista; elige de nuevo.');
+          setSucursalId(undefined);
+          void catalogo.refetch();
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'No se pudo iniciar el canje.');
+      },
     });
   };
 
   if (resultado) {
-    return <Screen title="Código de canje" subtitle={businessName(coupon)}>
-      <View style={walletStyles.banner}>
-        <View style={walletStyles.bannerIcon}><MaterialIcons name="info-outline" size={24} color={colors.onMint} /></View>
-        <View style={styles.flex}><Heading>Muestra este QR al comercio</Heading>
-          <Copy>El cupón ya fue reservado en el servidor. El personal verifica el código.</Copy></View>
+    const duration = Math.max(0, resultado.canje.duracion_segundos);
+    const remaining = Math.ceil((Date.parse(resultado.canje.expira_en) - now) / 1000);
+    const seconds = Number.isFinite(remaining) ? Math.max(0, Math.min(duration, remaining)) : 0;
+    const elapsed = duration - seconds;
+    const progress = duration > 0 ? elapsed / duration * 100 : 100;
+    const elapsedLabel = `${formatQrTime(elapsed)} de ${formatQrTime(duration)}`;
+    return <View style={styles.flex}>
+      <View style={styles.flex} accessibilityElementsHidden={showUsedPanel}
+        importantForAccessibility={showUsedPanel ? 'no-hide-descendants' : 'auto'}>
+        <Screen title="Código de canje" subtitle={businessName(coupon)}>
+          {seconds > 0 && <View style={walletStyles.banner}>
+            <View style={walletStyles.bannerIcon}><MaterialIcons name="info-outline" size={24} color={colors.onMint} /></View>
+            <View style={styles.flex}><Heading>Muestra este QR al comercio</Heading>
+              <Copy>El cupón ya fue reservado en el servidor. El personal verifica el código.</Copy></View>
+          </View>}
+          <View style={{ alignItems: 'center', gap: 12 }}>
+            {seconds > 0 && <DisplayQr value={resultado.canje.token_validacion} label="Código QR de canje" maxSize={240} />}
+            <Text style={{ color: seconds ? colors.green : colors.dangerText, fontSize: 20, fontWeight: '800' }}>
+              {seconds ? `${formatQrTime(seconds)} restantes` : 'Código vencido'}
+            </Text>
+            <Copy>{businessName(coupon)}</Copy>
+            {sucursalNombre ? <Copy>Sucursal: {sucursalNombre}</Copy> : null}
+          </View>
+          <View style={walletStyles.qrProgress} accessible accessibilityRole="progressbar"
+            accessibilityLabel="Tiempo transcurrido" accessibilityValue={{ min: 0, max: 100, now: Math.round(progress), text: elapsedLabel }}>
+            <View style={walletStyles.spread}><Copy>Tiempo transcurrido</Copy><Copy>{elapsedLabel}</Copy></View>
+            <View style={walletStyles.qrTrack}>
+              <View style={[walletStyles.qrFill, { width: `${progress}%` }]} />
+            </View>
+          </View>
+          <Button label="Marcar como canjeado" icon="check" kind="quiet" onPress={() => setShowUsedPanel(true)} />
+          {seconds === 0 && <Button label="Volver a mi cartera" onPress={() => router.navigate('/wallet')} />}
+        </Screen>
       </View>
-      <View style={{ alignItems: 'center', gap: 12 }}>
-        <DisplayQr value={resultado.canje.token_validacion} label="Código QR de canje" maxSize={240} />
-        <Text style={{ color: seconds ? colors.green : colors.dangerText, fontSize: 20, fontWeight: '800' }}>
-          {seconds ? `00:${String(seconds).padStart(2, '0')}` : 'Código vencido'}
-        </Text>
-        <Copy>{businessName(coupon)}</Copy>
-        {seconds === 0 && <Button label="Volver a mi cartera" onPress={() => router.replace('/wallet')} />}
-      </View>
-    </Screen>;
+      {showUsedPanel && <CouponDetailPanel wide={wide} onClose={closeUsedPanel}
+        title="¿Ya usaste el cupón?">
+        <View style={walletStyles.couponPanelContent}>
+          <Copy>Confirma cuando el comercio haya aceptado el código. Volverás a Mis cupones.</Copy>
+          <Button label="Confirmar canje" onPress={() => {
+            closeUsedPanel();
+            router.dismissTo(paths.list);
+          }} />
+        </View>
+      </CouponDetailPanel>}
+    </View>;
   }
 
   return <Screen title="Canjear cupón" subtitle={businessName(coupon)}>
@@ -325,22 +442,51 @@ export function RedeemScreen() {
     {status === 'Disponible' ? <Card>
       <Heading>Validación en caja</Heading>
       <Copy>Al generar el código, el cupón quedará reservado y el personal del comercio podrá verificarlo. Solo se muestra una vez.</Copy>
+      {coupon.negocio != null && <>
+        {catalogo.isLoading && <Copy>Cargando sucursales…</Copy>}
+        {catalogo.isError && <>
+          <Text accessibilityRole="alert" style={{ color: colors.dangerText }}>No se pudieron cargar las sucursales</Text>
+          <Button label="Reintentar" kind="quiet" onPress={() => { void catalogo.refetch(); }} />
+        </>}
+        {!catalogo.isLoading && !catalogo.isError && sucursales.length > 1 && <>
+          <Heading>Sucursal para el canje</Heading>
+          <Copy>Elige dónde presentarás el código.</Copy>
+          <View style={styles.row}>
+            {sucursales.map(s => {
+              const selected = sucursalEfectiva === s.id;
+              return <Pressable key={s.id} accessibilityRole="button" accessibilityLabel={s.nombre}
+                accessibilityState={{ selected }} onPress={() => setSucursalId(s.id)}
+                style={({ pressed }) => [walletStyles.chip, selected && walletStyles.chipSelected, pressed && styles.dim]}>
+                <Text style={[walletStyles.link, selected && walletStyles.chipText]}>{s.nombre}</Text>
+              </Pressable>;
+            })}
+          </View>
+        </>}
+        {!catalogo.isLoading && !catalogo.isError && sucursales.length === 1
+          && <Copy>Canjearás en {sucursales[0].nombre}.</Copy>}
+        {!catalogo.isLoading && !catalogo.isError && sucursales.length === 0
+          && <Copy>Este negocio no tiene sucursales activas. El canje se registrará sin sucursal.</Copy>}
+      </>}
       {error !== '' && <Text accessibilityRole="alert" style={{ color: colors.dangerText }}>{error}</Text>}
       <Button label={canjear.isPending ? 'Generando…' : 'Generar código de canje'} icon="qr-code"
-        disabled={canjear.isPending} onPress={generar} />
+        disabled={canjear.isPending || (coupon.negocio != null && (catalogo.isLoading || catalogo.isError))
+          || faltaSeleccion} onPress={generar} />
     </Card> : <Notice title={status === 'Canjeado' ? 'Este cupón ya fue utilizado' : 'Este cupón no está disponible'} />}
     <Button label="Ver en mi cartera" kind="quiet" onPress={() => router.navigate('/wallet')} />
   </Screen>;
 }
 
 export function HistoryScreen() {
+  const { colors } = useBenefyTheme();
+  const wide = useWideLayout();
   const styles = useUiStyles();
-  const walletStyles = useWalletStyles();
+  const historyStyles = useHistoryStyles();
   const history = useHistorialQuery();
   const [business, setBusiness] = useState('Todos');
   const [period, setPeriod] = useState<'Todo el periodo' | 'Hoy' | 'Últimos 7 días' | 'Últimos 30 días'>('Todo el periodo');
   const [selected, setSelected] = useState<HistoryItem>();
-  const [now] = useState(() => Date.now());
+  const closeDetail = useCallback(() => setSelected(undefined), []);
+  const [now, setNow] = useState(Date.now);
   const allItems = history.data ? historialItems(history.data) : [];
   const names = ['Todos', ...new Set(allItems.map(item => item.business))];
   const since = period === 'Hoy'
@@ -348,54 +494,92 @@ export function HistoryScreen() {
     : period === 'Últimos 7 días' ? now - 7 * 86400000
       : period === 'Últimos 30 días' ? now - 30 * 86400000 : 0;
   const items = allItems.filter(item => Date.parse(item.date) >= since && (business === 'Todos' || item.business === business));
+  const dates = new Map<string, HistoryItem[]>();
+  for (const item of items) {
+    const date = formatDate(item.date);
+    const group = dates.get(date);
+    if (group) group.push(item);
+    else dates.set(date, [item]);
+  }
 
   if (history.isLoading) return <Screen title="Historial de movimientos"><Skeleton /></Screen>;
   if (history.isError) return <Screen title="Historial de movimientos">
     <Notice title="No se pudo cargar el historial" retry={() => void history.refetch()} />
   </Screen>;
 
-  return <Screen title="Historial de movimientos" scroll={{
-    refreshControl: <RefreshControl refreshing={history.isFetching} onRefresh={() => void history.refetch()} />,
-  }}>
-    <Card>
-      <Heading>Filtros</Heading>
-      <Copy>Negocio</Copy><Choice values={names} value={business} onChange={setBusiness} />
-      <Copy>Periodo</Copy><Choice values={['Todo el periodo', 'Hoy', 'Últimos 7 días', 'Últimos 30 días']} value={period} onChange={setPeriod} />
-    </Card>
-    {items.length === 0 && <Notice title="No hay movimientos para estos filtros" />}
-    {items.map(item => <Pressable key={item.id} accessibilityRole="button" onPress={() => setSelected(item)}
-      style={({ pressed }) => [styles.card, walletStyles.inline, pressed && styles.dim]}>
-      <View style={{ width: 38, height: 38, borderRadius: 10, backgroundColor: '#F0F3F5', alignItems: 'center', justifyContent: 'center' }}>
-        <MaterialIcons name={item.icon} size={20} color="#006C4B" />
-      </View>
-      <View style={styles.flex}>
-        <Text style={walletStyles.link}>{item.kind}</Text>
-        <Copy>{item.business} · {formatDate(item.date)}</Copy>
-        <Copy>{item.detail}</Copy>
-      </View>
-      <MaterialIcons name="chevron-right" size={20} color="#626A71" />
-    </Pressable>)}
-    <Modal transparent visible={!!selected} animationType="slide" onRequestClose={() => setSelected(undefined)}>
-      <SafeAreaView style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#00182D99' }}>
-        {selected && <View style={{ padding: 20, gap: 12, borderTopLeftRadius: 20, borderTopRightRadius: 20, backgroundColor: '#FFFFFF' }}>
-          <Heading>{selected.kind}</Heading><Copy>{selected.detail}</Copy>
-          <Copy>{selected.business} · {formatDate(selected.date)}</Copy>
-          <Button label="Cerrar" onPress={() => setSelected(undefined)} />
-        </View>}
-      </SafeAreaView>
-    </Modal>
-  </Screen>;
+  return <View style={styles.flex}>
+    <View style={styles.flex} accessibilityElementsHidden={!!selected}
+      importantForAccessibility={selected ? 'no-hide-descendants' : 'auto'}>
+      <Screen title="Historial de movimientos" scroll={{
+        refreshControl: <RefreshControl refreshing={history.isFetching} tintColor={colors.green}
+          colors={[colors.green]} onRefresh={() => { setNow(Date.now()); void history.refetch(); }} />,
+    }}>
+        <Card>
+          <Heading>Filtros</Heading>
+          <Copy>Periodo</Copy><Choice values={['Todo el periodo', 'Hoy', 'Últimos 7 días', 'Últimos 30 días']} value={period} onChange={setPeriod} />
+          <Copy>Negocio</Copy><Choice values={names} value={business} onChange={setBusiness} />
+        </Card>
+        {items.length === 0 && <Notice title={allItems.length ? 'No hay movimientos para estos filtros' : 'Aún no tienes movimientos'}
+          message={allItems.length ? 'Prueba otro periodo o comercio.' : 'Tus visitas, puntos y canjes aparecerán aquí.'} />}
+        {[...dates].map(([date, group]) => <View key={date} style={historyStyles.group}>
+          <Text accessibilityRole="header" style={historyStyles.date}>{date}</Text>
+          <View style={historyStyles.list}>
+            {group.map((item, index) => <Pressable key={item.id} accessibilityRole="button"
+              accessibilityLabel={`${item.kind}, ${item.business}, ${item.detail}`}
+              onPress={() => setSelected(item)}
+              style={({ pressed }) => [historyStyles.item, index > 0 && historyStyles.separator, pressed && styles.dim]}>
+              <View style={historyStyles.icon}>
+                <MaterialIcons name={item.icon} size={21} color={item.icon === 'stars' ? colors.green : colors.navy} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={historyStyles.title}>{item.kind}</Text>
+                <Copy>{item.business}</Copy>
+              </View>
+              {item.points != null && <Text style={[historyStyles.amount, item.points > 0 && historyStyles.gain]}>
+                {item.points > 0 ? '+' : ''}{item.points} pts
+              </Text>}
+              <MaterialIcons name="chevron-right" size={20} color={colors.muted} />
+            </Pressable>)}
+          </View>
+        </View>)}
+      </Screen>
+    </View>
+    {selected && <CouponDetailPanel wide={wide} onClose={closeDetail} title={selected.kind}>
+      <Card>
+        <Heading>{selected.business}</Heading>
+        <Copy>{formatDate(selected.date)}</Copy>
+        <Copy>{selected.detail}</Copy>
+      </Card>
+    </CouponDetailPanel>}
+  </View>;
 }
+
+const useHistoryStyles = createThemedStyles(colors => StyleSheet.create({
+  group: { gap: 8 },
+  date: { color: colors.muted, fontSize: 13, fontWeight: '700' },
+  list: { borderRadius: 16, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.panel, overflow: 'hidden' },
+  item: { minHeight: 64, paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  separator: { borderTopWidth: 1, borderTopColor: colors.line },
+  icon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle },
+  title: { color: colors.navy, fontSize: 14, fontWeight: '800' },
+  amount: { color: colors.navy, backgroundColor: colors.subtle, paddingHorizontal: 8, paddingVertical: 4,
+    borderRadius: 8, fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  gain: { color: colors.green, backgroundColor: colors.positiveSurface },
+}));
 
 export function DynamicsScreen() {
   const wallet = useBilleteraQuery();
   const styles = useUiStyles();
+  const { colors } = useBenefyTheme();
   if (wallet.isLoading) return <Screen title="Mis tarjetas"><Skeleton /></Screen>;
   if (wallet.isError) return <Screen title="Mis tarjetas">
     <Notice title="No se pudieron cargar tus tarjetas" retry={() => void wallet.refetch()} />
   </Screen>;
   const cards = wallet.data?.tarjetas ?? [];
-  return <Screen title="Mis tarjetas" subtitle="Progreso real de sellos">
+  return <Screen title="Mis tarjetas" subtitle="Progreso real de sellos" scroll={{
+    refreshControl: <RefreshControl refreshing={wallet.isRefetching}
+      onRefresh={() => void wallet.refetch()} tintColor={colors.green} colors={[colors.green]} />,
+  }}>
     {cards.length === 0 && <Notice title="No tienes tarjetas activas" message="Registra una visita en un comercio con tarjeta de sellos." />}
     {cards.map(card => <Card key={card.id}>
       <View style={styles.row}>
@@ -403,13 +587,70 @@ export function DynamicsScreen() {
         <View style={styles.flex}><Heading>{card.negocio_nombre || 'Comercio'}</Heading>
           <Copy>{card.recompensa_titulo || 'Recompensa de la tarjeta'}</Copy></View>
       </View>
-      <View style={{ height: 6, borderRadius: 3, backgroundColor: '#E4E9EC', overflow: 'hidden' }}>
-        <View style={{ height: '100%', width: `${Math.min(card.sellos_actuales / card.meta, 1) * 100}%`, backgroundColor: '#006C4B' }} />
-      </View>
-      <Copy>{card.sellos_actuales} de {card.meta} sellos · {card.estado === 'en_curso' ? 'En curso' : card.estado}</Copy>
+      <StampProgress card={card} />
     </Card>)}
   </Screen>;
 }
+
+function StampProgress({ card }: { card: Tarjeta }) {
+  const styles = useStampStyles();
+  const { colors } = useBenefyTheme();
+  const percentage = card.meta > 0
+    ? Math.floor(Math.min(1, Math.max(0, card.sellos_actuales / card.meta)) * 100)
+    : 0;
+  const summary = `${card.sellos_actuales} de ${card.meta} sellos (${percentage}%)`;
+  const status = card.estado === 'completado' ? 'Completada'
+    : card.estado === 'anulado' ? 'Anulada' : 'En curso';
+  // Keep the panel compact even for unusually large goals.
+  const abbreviated = card.meta > 20;
+  const positions = Array.from({ length: abbreviated ? 19 : card.meta }, (_, index) => index + 1);
+  if (abbreviated) positions.push(card.meta);
+
+  return <View style={styles.panel}>
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Progreso actual"
+      accessibilityValue={{ min: 0, max: 100, now: percentage, text: summary }}>
+      <View style={styles.header}>
+        <Text style={styles.label}>Progreso actual</Text>
+        <Text style={styles.summary}>{summary}</Text>
+      </View>
+      <View style={styles.track}>
+        <View style={[styles.fill, { width: `${percentage}%` }]} />
+      </View>
+    </View>
+    <View style={styles.grid} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {positions.map(position => {
+        const earned = position <= card.sellos_actuales;
+        const goal = position === card.meta;
+        const icon = goal ? 'redeem' : earned ? 'check' : 'hourglass-empty';
+        return <View key={position} style={styles.stamp}>
+          <View style={[styles.circle, goal && styles.goal, earned && styles.earned]}>
+            <MaterialIcons name={icon} size={21}
+              color={earned ? colors.onMint : goal ? colors.green : colors.muted} />
+          </View>
+          <Text style={[styles.number, goal && styles.summary]}>#{position}</Text>
+        </View>;
+      })}
+    </View>
+    {abbreviated && <Copy>Se muestran los primeros 19 sellos y el sello de la meta.</Copy>}
+    <Copy>{status}</Copy>
+  </View>;
+}
+
+const useStampStyles = createThemedStyles(colors => StyleSheet.create({
+  panel: { backgroundColor: colors.subtle, borderRadius: 14, padding: 12, gap: 12 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4, marginBottom: 8 },
+  label: { color: colors.navy, fontSize: 13, fontWeight: '700' },
+  summary: { color: colors.green, fontSize: 13, fontWeight: '800' },
+  track: { height: 8, backgroundColor: colors.line, borderRadius: 4, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: colors.green, borderRadius: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 },
+  stamp: { width: '20%', minWidth: 44, alignItems: 'center', gap: 4 },
+  circle: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.line,
+    alignItems: 'center', justifyContent: 'center' },
+  goal: { backgroundColor: colors.positiveSurface },
+  earned: { backgroundColor: colors.mint },
+  number: { color: colors.navy, fontSize: 12, fontWeight: '700' },
+}));
 
 export function NotificationsScreen() {
   const styles = useUiStyles();
@@ -458,6 +699,10 @@ export function NotificationsScreen() {
 }
 
 const useWalletStyles = createThemedStyles(colors => StyleSheet.create({
+  couponPanelContent: { gap: 14 },
+  qrProgress: { gap: 6 },
+  qrTrack: { height: 8, backgroundColor: colors.line, borderRadius: 4, overflow: 'hidden' },
+  qrFill: { height: '100%', backgroundColor: colors.green, borderRadius: 4 },
   inline: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   spread: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   shortcut: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
