@@ -188,7 +188,7 @@ Reglas estrictas:
 | `ALLOWED_HOSTS` | `api.benefy.tech,localhost,127.0.0.1` |
 | `PORT` | `8000` |
 | `WEB_CONCURRENCY` | `3` (Compose lo fija; el archivo puede conservar el valor de la plantilla) |
-| `GUNICORN_TIMEOUT` | `60` |
+| `GUNICORN_TIMEOUT` | `75` |
 | `DB_HOST` | `aws-0-<region>.pooler.supabase.com` (pooler IPv4) |
 | `DB_PORT` | `5432` |
 | `DB_NAME` | `postgres` (o el nombre real del proyecto) |
@@ -204,7 +204,7 @@ Reglas estrictas:
 | `SUPABASE_STORAGE_ALLOWED_TYPES` | `image/jpeg,image/png,image/webp` |
 | `BENEF_AI_URL` | `https://ai.benefy.tech` |
 | `BENEF_AI_SERVICE_TOKEN` | Token aleatorio de 32+ caracteres; **el mismo** que en Benef AI |
-| `BENEF_AI_TIMEOUT_SECONDS` | `45` |
+| `BENEF_AI_TIMEOUT_SECONDS` | `60` |
 | `THROTTLE_BENEF_AI_CHAT` | `20/hour` |
 | `THROTTLE_NEGOCIO_IMAGEN_SUBIDA` | `20/hour` |
 | `CANJE_VALIDACION_SEGUNDOS` | `300` |
@@ -251,8 +251,14 @@ el código; en este VPS es el dominio público. No incluyas ruta en esa URL.
 | `BENEF_AI_SERVICE_TOKEN` | El mismo token de 32+ caracteres que el backend |
 | `GEMINI_API_KEY` | Clave del `.env` local |
 | `GEMINI_MODEL` | El valor local o el default `gemini-3.1-flash-lite` |
-| `GEMINI_TIMEOUT_MS` | `30000` |
+| `GEMINI_TIMEOUT_MS` | `45000` |
+| `BENEF_AI_TOTAL_TIMEOUT_MS` | `55000` |
 | `BENEF_AI_ALLOWED_ORIGINS` | `https://benefy.tech` |
+
+La cadena de timeouts debe ser coherente: `GEMINI_TIMEOUT_MS` (45 s) <
+`BENEF_AI_TOTAL_TIMEOUT_MS` (55 s) < `BENEF_AI_TIMEOUT_SECONDS` (60 s) <
+`GUNICORN_TIMEOUT` (75 s). Se ajustó por una latencia de generación observada de
+~24 s; cada capa debe exceder a la inferior.
 
 `compose.prod.yaml` fija `ENVIRONMENT`, `BENEFY_LOAD_DOTENV` y
 `WEB_CONCURRENCY`; `environment` tiene precedencia sobre `env_file`. Deja
