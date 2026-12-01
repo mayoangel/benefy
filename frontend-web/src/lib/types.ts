@@ -178,13 +178,27 @@ export type MetricasPortal = {
   alcance: 'negocio' | 'sucursal';
   sucursales: number[];
   visitas_validas: number;
+  visitas_por_dia: { fecha: string; total: number }[];
   clientes_unicos: number;
+  clientes_recurrentes: number;
   puntos_otorgados: number | null;
   puntos_consumidos: number | null;
   cupones_emitidos: number | null;
   cupones_canjeados: number;
   tarjetas_completadas: number | null;
   top_recompensas: { titulo: string; total: number }[];
+  periodo_anterior: {
+    desde: string;
+    hasta: string;
+    visitas_validas: number;
+    clientes_unicos: number;
+    clientes_recurrentes: number;
+    puntos_otorgados: number | null;
+    puntos_consumidos: number | null;
+    cupones_emitidos: number | null;
+    cupones_canjeados: number;
+    tarjetas_completadas: number | null;
+  };
 };
 
 export type NegocioResumen = {
@@ -238,6 +252,26 @@ export type VisitaResumen = {
   fecha: string;
   fecha_negocio: string;
   es_valida: boolean;
+};
+
+export type ActividadReciente = {
+  id: string;
+  tipo: string;
+  usuario: number;
+  usuario_nombre: string;
+  usuario_correo: string;
+  sucursal_nombre: string | null;
+  fecha: string;
+  estado: string;
+  titulo_beneficio: string | null;
+  cantidad: number | null;
+  movimiento_tipo: string | null;
+  monto_transaccion: string | null;
+};
+
+export type FeedActividad = {
+  count: number;
+  results: ActividadReciente[];
 };
 
 export type CuponResumen = {

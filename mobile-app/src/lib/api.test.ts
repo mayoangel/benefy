@@ -8,7 +8,12 @@ import {
   getBilletera,
   getDirectorio,
   getPerfil,
+  eliminarDispositivoPush,
+  generarNotificacionPrueba,
   marcarNotificacionLeida,
+  registrarDispositivoPush,
+  resolverSucursalInicial,
+  type SucursalDirectorio,
 } from './api';
 
 jest.mock('./supabase', () => ({
@@ -137,6 +142,16 @@ describe('contratos de endpoints móviles', () => {
     expect(ultimaLlamada()[0])
       .toBe(`${API}/v1/cupones/8f0f8c4d-0000-4000-8000-000000000000/canjear/`);
     expect(ultimaLlamada()[1].method).toBe('POST');
+    expect(ultimaLlamada()[1].body).toBeUndefined();
+  });
+
+  it('envía la sucursal elegida al canjear', async () => {
+    await canjearCupon('8f0f8c4d-0000-4000-8000-000000000000', 'token', 12);
+    const [url, init] = ultimaLlamada();
+    expect(url).toBe(`${API}/v1/cupones/8f0f8c4d-0000-4000-8000-000000000000/canjear/`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ sucursal: 12 });
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
   });
 
   it('marca una notificación y confirma la baja de cuenta', async () => {
@@ -152,6 +167,29 @@ describe('contratos de endpoints móviles', () => {
     });
   });
 
+  it('registra y elimina el token push del dispositivo autenticado', async () => {
+    const expoPushToken = 'ExponentPushToken[token-123]';
+    await registrarDispositivoPush(expoPushToken, 'token');
+    let [url, init] = ultimaLlamada();
+    expect(url).toBe(`${API}/v1/notificaciones/dispositivo/`);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ expo_push_token: expoPushToken });
+
+    await eliminarDispositivoPush(expoPushToken, 'token');
+    [url, init] = ultimaLlamada();
+    expect(url).toBe(`${API}/v1/notificaciones/dispositivo/`);
+    expect(init.method).toBe('DELETE');
+    expect(JSON.parse(init.body as string)).toEqual({ expo_push_token: expoPushToken });
+  });
+
+  it('genera una notificación de prueba para la cuenta autenticada', async () => {
+    await generarNotificacionPrueba('token');
+    const [url, init] = ultimaLlamada();
+    expect(url).toBe(`${API}/v1/mi/notificaciones/prueba/`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+  });
+
   it('expone ApiError con datos estructurados', () => {
     const error = new ApiError(409, 'Propietario activo', 'propietario_activo', {
       negocios: [{ id: 1, nombre: 'Café' }],
@@ -159,5 +197,26 @@ describe('contratos de endpoints móviles', () => {
     expect(error.status).toBe(409);
     expect(error.codigo).toBe('propietario_activo');
     expect(error.datos?.negocios).toHaveLength(1);
+  });
+});
+
+describe('resolverSucursalInicial', () => {
+  const sucursal = (id: number): SucursalDirectorio => ({
+    id,
+    nombre: `Sucursal ${id}`,
+    direccion: 'Av. Principal 1',
+    ciudad: 'Ciudad',
+  });
+
+  it('elige la única sucursal activa', () => {
+    expect(resolverSucursalInicial([sucursal(4)])).toBe(4);
+  });
+
+  it('exige selección cuando hay varias sucursales', () => {
+    expect(resolverSucursalInicial([sucursal(4), sucursal(7)])).toBeUndefined();
+  });
+
+  it('no elige sucursal cuando no hay ninguna activa', () => {
+    expect(resolverSucursalInicial([])).toBeUndefined();
   });
 });

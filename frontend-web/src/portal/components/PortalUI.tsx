@@ -5,6 +5,10 @@ const paths: Record<string, string> = {
   resumen: 'M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10',
   inicio: 'M3 11 12 3l9 8M5 10v11h5v-7h4v7h5V10',
   actividad: 'M3 12h4l2.5-6 4 12L16 12h5',
+  calendario: 'M5 5h14v16H5zM8 3v4m8-4v4M5 10h14',
+  actualizar: 'M20 11a8 8 0 0 0-14.9-4M4 4v4h4m-4 5a8 8 0 0 0 14.9 4m1 3v-4h-4',
+  buscar: 'm21 21-4.3-4.3M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4Z',
+  descargar: 'M12 3v12m-5-5 5 5 5-5M5 21h14',
   fidelizacion: 'M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z',
   administracion: 'M4 6h16M4 12h16M4 18h16M8 3v6m8 6v6',
   chevron: 'm6 9 6 6 6-6',
@@ -13,6 +17,9 @@ const paths: Record<string, string> = {
   canjes: 'M7 7h14l-4-4M17 17H3l4 4M21 7v5M3 17v-5',
   cupones: 'M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4V6ZM15 6v3m0 2v2m0 2v3',
   puntos: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3l-5.5 2.9 1-6.2L3 9.6l6.2-.9L12 3Z',
+  puntos_consumidos: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12h8',
+  tendencia_subida: 'M7 17 17 7M7 7h10v10',
+  tendencia_bajada: 'M7 7 17 17M17 7v10H7',
   tarjetas: 'M4 4h16v16H4V4Zm4 5h.01M12 9h.01M16 9h.01M8 15h.01M12 15h.01M16 15h.01',
   recompensas: 'M3 8h18v4H3V8Zm2 4v9h14v-9M12 8v13M12 8H8a3 3 0 1 1 3-3l1 3Zm0 0h4a3 3 0 1 0-3-3l-1 3Z',
   alianzas: 'M8 12a4 4 0 0 1 0-8h3M16 12a4 4 0 0 1 0 8h-3M9 16H7a4 4 0 0 1 0-8h2m6 0h2a4 4 0 0 1 0 8h-2M8 12h8',
@@ -30,13 +37,13 @@ export function PortalIcon({ name }: { name: string }) {
   return <svg className="portal-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name] ?? paths.resumen} /></svg>;
 }
 
-export function PortalPageHeader({ eyebrow, title, description, children }: { eyebrow: string; title: string; description: ReactNode; children?: ReactNode }) {
+export function PortalPageHeader({ eyebrow, title, description, children, className = '' }: { eyebrow: string; title: string; description: ReactNode; children?: ReactNode; className?: string }) {
   useEffect(() => {
     const previous = document.title;
     document.title = `${title} | Benefy`;
     return () => { document.title = previous; };
   }, [title]);
-  return <header className="portal-page-head"><div><span className="portal-eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{children ? <div className="portal-page-actions">{children}</div> : null}</header>;
+  return <header className={`portal-page-head${className ? ` ${className}` : ''}`}><div><span className="portal-eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{children ? <div className="portal-page-actions">{children}</div> : null}</header>;
 }
 
 export function PortalTable({ label, busy, children }: { label: string; busy?: boolean; children: ReactNode }) {
@@ -69,6 +76,6 @@ export function PortalFormSection({ title, description, children, disabled }: { 
   return <fieldset className="portal-form-section" disabled={disabled}><legend>{title}</legend>{description ? <p className="portal-muted">{description}</p> : null}<div className="portal-form-grid">{children}</div></fieldset>;
 }
 
-export function PortalMetric({ label, value, detail, featured = false }: { label: string; value: ReactNode; detail: ReactNode; featured?: boolean }) {
-  return <article className={`portal-kpi${featured ? ' is-featured' : ''}`}><span>{label}</span><strong>{value}</strong><small>{detail}</small></article>;
+export function PortalMetric({ icon, label, value, detail, trend, featured = false }: { icon: string; label: string; value: ReactNode; detail: ReactNode; trend?: ReactNode; featured?: boolean }) {
+  return <article className={`portal-kpi${featured ? ' is-featured' : ''}`}><div className="portal-kpi-head"><span>{label}</span><span className="portal-kpi-icon" aria-hidden="true"><PortalIcon name={icon} /></span></div><div className="portal-kpi-value-row"><strong>{value}</strong>{trend}</div><small className="portal-kpi-detail">{detail}</small></article>;
 }

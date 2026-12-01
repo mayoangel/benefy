@@ -1,34 +1,29 @@
 """Métricas básicas del panel del negocio."""
 
+from datetime import timedelta
+
 from django.db.models import Count, Sum
 
 from core import models
 from core.utils.tiempo import rango_utc_negocio
 
 
-def metricas_negocio(negocio, desde, hasta, sucursales=None, incluir_totales=True):
-    """Métricas del negocio o de una o varias sucursales.
-
-    Los puntos, la emisión de cupones y los ciclos no tienen sucursal propia;
-    para un alcance por sucursal se devuelven como ``None`` para no mezclar
-    datos de todo el negocio.
-    """
+def _resumen_periodo(negocio, visitas_base, canjes_base, desde, hasta, incluir_totales):
     inicio, fin = rango_utc_negocio(negocio, desde, hasta)
+    visitas = visitas_base.filter(fecha_negocio__range=(desde, hasta))
+    clientes_previos = visitas_base.filter(
+        fecha_negocio__lt=desde,
+    ).values('usuario')
+    canjes = canjes_base.filter(fecha__gte=inicio, fecha__lt=fin)
 
-    visitas = models.RegistroActividad.objects.filter(
-        negocio=negocio,
-        tipo='visita',
-        es_valida=True,
-        fecha_negocio__range=(desde, hasta),
-    )
-    canjes = models.Canje.objects.filter(
-        negocio=negocio,
-        fecha__gte=inicio,
-        fecha__lt=fin,
-    )
-    if sucursales is not None:
-        visitas = visitas.filter(sucursal__in=sucursales)
-        canjes = canjes.filter(sucursal__in=sucursales)
+    resumen = {
+        'visitas_validas': visitas.count(),
+        'clientes_unicos': visitas.values('usuario').distinct().count(),
+        'clientes_recurrentes': visitas.filter(
+            usuario__in=clientes_previos,
+        ).values('usuario').distinct().count(),
+        'cupones_canjeados': canjes.count(),
+    }
 
     if incluir_totales:
         movimientos = models.MovimientoPuntos.objects.filter(
@@ -47,39 +42,88 @@ def metricas_negocio(negocio, desde, hasta, sucursales=None, incluir_totales=Tru
             fecha_fin__gte=inicio,
             fecha_fin__lt=fin,
         )
-        top = cupones.values('titulo_beneficio').annotate(
-            total=Count('id'),
-        ).order_by('-total')[:5]
-        puntos_otorgados = movimientos.filter(tipo='otorgado').aggregate(
-            total=Sum('cantidad'),
-        )['total'] or 0
-        puntos_consumidos = abs(movimientos.filter(tipo='consumido').aggregate(
-            total=Sum('cantidad'),
-        )['total'] or 0)
-        cupones_emitidos = cupones.count()
-        tarjetas_completadas = ciclos.count()
-        top_recompensas = [
-            {'titulo': fila['titulo_beneficio'] or 'Sin título', 'total': fila['total']}
-            for fila in top
-        ]
+        resumen.update({
+            'puntos_otorgados': movimientos.filter(tipo='otorgado').aggregate(
+                total=Sum('cantidad'),
+            )['total'] or 0,
+            'puntos_consumidos': abs(movimientos.filter(
+                tipo='consumido',
+            ).aggregate(total=Sum('cantidad'))['total'] or 0),
+            'cupones_emitidos': cupones.count(),
+            'tarjetas_completadas': ciclos.count(),
+        })
     else:
-        puntos_otorgados = None
-        puntos_consumidos = None
-        cupones_emitidos = None
-        tarjetas_completadas = None
-        top_recompensas = []
+        resumen.update({
+            'puntos_otorgados': None,
+            'puntos_consumidos': None,
+            'cupones_emitidos': None,
+            'tarjetas_completadas': None,
+        })
+
+    return resumen
+
+
+def metricas_negocio(negocio, desde, hasta, sucursales=None, incluir_totales=True):
+    """Métricas del negocio o de una o varias sucursales.
+
+    Los puntos, la emisión de cupones y los ciclos no tienen sucursal propia;
+    para un alcance por sucursal se devuelven como ``None`` para no mezclar
+    datos de todo el negocio.
+    """
+    visitas_base = models.RegistroActividad.objects.filter(
+        negocio=negocio,
+        tipo='visita',
+        es_valida=True,
+    )
+    canjes_base = models.Canje.objects.filter(
+        negocio=negocio,
+        anulado=False,
+    )
+    if sucursales is not None:
+        visitas_base = visitas_base.filter(sucursal__in=sucursales)
+        canjes_base = canjes_base.filter(sucursal__in=sucursales)
+
+    duracion = (hasta - desde).days + 1
+    anterior_hasta = desde - timedelta(days=1)
+    anterior_desde = anterior_hasta - timedelta(days=duracion - 1)
+
+    resumen = _resumen_periodo(
+        negocio, visitas_base, canjes_base, desde, hasta, incluir_totales,
+    )
+    resumen_anterior = _resumen_periodo(
+        negocio, visitas_base, canjes_base,
+        anterior_desde, anterior_hasta, incluir_totales,
+    )
+
+    inicio, fin = rango_utc_negocio(negocio, desde, hasta)
+    visitas = visitas_base.filter(fecha_negocio__range=(desde, hasta))
+    canjes = canjes_base.filter(fecha__gte=inicio, fecha__lt=fin)
+    top = canjes.values('cupon__titulo_beneficio').annotate(
+        total=Count('id'),
+    ).order_by('-total', 'cupon__titulo_beneficio')[:3] if incluir_totales else []
 
     return {
         'desde': desde.isoformat(),
         'hasta': hasta.isoformat(),
         'alcance': 'negocio' if incluir_totales else 'sucursal',
         'sucursales': [sucursal.pk for sucursal in sucursales] if sucursales is not None else [],
-        'visitas_validas': visitas.count(),
-        'clientes_unicos': visitas.values('usuario').distinct().count(),
-        'puntos_otorgados': puntos_otorgados,
-        'puntos_consumidos': puntos_consumidos,
-        'cupones_emitidos': cupones_emitidos,
-        'cupones_canjeados': canjes.count(),
-        'tarjetas_completadas': tarjetas_completadas,
-        'top_recompensas': top_recompensas,
+        **resumen,
+        'visitas_por_dia': [
+            {
+                'fecha': fila['fecha_negocio'].isoformat(),
+                'total': fila['total'],
+            }
+            for fila in visitas.values('fecha_negocio').annotate(
+                total=Count('id'),
+            ).order_by('fecha_negocio')
+        ],
+        'periodo_anterior': {
+            'desde': anterior_desde.isoformat(),
+            'hasta': anterior_hasta.isoformat(),
+            **resumen_anterior,
+        },
+        'top_recompensas': [
+            {'titulo': fila['cupon__titulo_beneficio'] or 'Sin título', 'total': fila['total']}
+            for fila in top
+        ],
     }

@@ -19,6 +19,7 @@ import {
   getHistorial,
   getMisCupones,
   getNotificaciones,
+  generarNotificacionPrueba,
   marcarNotificacionLeida,
   type CanjeResultado,
   type Notificacion,
@@ -82,6 +83,17 @@ export function useNotificacionesQuery() {
     queryKey: keys.notificaciones(userId),
     queryFn: () => getNotificaciones(token as string),
     enabled: !!token,
+  });
+}
+
+export function useGenerarNotificacionPruebaMutation() {
+  const { token, userId } = useToken();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => generarNotificacionPrueba(token as string),
+    onSuccess: () => queryClient.invalidateQueries({
+      queryKey: keys.notificaciones(userId),
+    }),
   });
 }
 
@@ -149,8 +161,8 @@ export function useAdquirirCuponMutation() {
 export function useCanjearCuponMutation() {
   const { token, userId } = useToken();
   const queryClient = useQueryClient();
-  return useMutation<CanjeResultado, Error, string>({
-    mutationFn: (uuid) => canjearCupon(uuid, token as string),
+  return useMutation<CanjeResultado, Error, { uuid: string; sucursal?: number }>({
+    mutationFn: ({ uuid, sucursal }) => canjearCupon(uuid, token as string, sucursal),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.billetera(userId) });
       void queryClient.invalidateQueries({ queryKey: keys.cupones(userId) });

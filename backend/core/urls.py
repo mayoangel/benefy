@@ -39,6 +39,7 @@ urlpatterns = [
     path("v1/admin/visitas/<int:pk>/anular/", views_lealtad.AnularVisitaAPIView.as_view(), name="admin-visita-anular"),
     path("v1/admin/cupones/<uuid:uuid>/anular/", views_lealtad.AnularCuponAPIView.as_view(), name="admin-cupon-anular"),
     path("v1/negocios/<int:pk>/metricas/", views_lealtad.MetricasAPIView.as_view(), name="negocio-metricas"),
+    path("v1/negocios/<int:pk>/actividad/", views_operaciones.ActividadRecienteNegocioAPIView.as_view(), name="negocio-actividad"),
     path("v1/negocios/<int:pk>/visitas/", views_operaciones.VisitasNegocioAPIView.as_view(), name="negocio-visitas"),
     path("v1/negocios/<int:pk>/cupones/", views_operaciones.CuponesNegocioAPIView.as_view(), name="negocio-cupones"),
     path("v1/negocios/<int:pk>/canjes/", views_operaciones.CanjesNegocioAPIView.as_view(), name="negocio-canjes"),

@@ -60,6 +60,16 @@ dueños. Las escrituras genéricas de `registro-actividad`, `progreso-usuario`,
 `cupon-usuario`, `canje` y `alianza` responden `405`; esos datos solo se crean o
 modifican con los endpoints transaccionales correspondientes.
 
+### Logo y banner del negocio
+
+`PATCH /api/v1/negocio/actualizar/{id}/` admite `multipart/form-data` y conserva
+los campos habituales de edición. Para cambiar imágenes, adjunta el archivo en
+`logo` o `banner`; no se aceptan valores `logo_url` ni `banner_url`. Solo puede
+hacerlo el propietario o un administrador del sistema. Se validan el contenido
+real del archivo y un máximo de 5 MB por imagen; los formatos permitidos son
+PNG, JPG y WebP. La respuesta incluye el negocio actualizado con sus URLs
+públicas de Storage.
+
 ## Identidad
 
 | Método | Ruta | Uso |
@@ -422,7 +432,14 @@ devuelve `409 conflicto_idempotencia`.
 ```http
 POST /api/v1/cupones/9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d/canjear/
 Authorization: Bearer <access_token>
+
+{"sucursal": 3}
 ```
+
+El cuerpo es opcional. Si se envía `sucursal`, debe existir, pertenecer al negocio
+del cupón y estar activa. Si se omite, el backend solo deduce la sucursal cuando
+el negocio tiene exactamente una sucursal activa; con varias o ninguna queda
+`null`.
 
 El canje responde con `token_validacion`, `expira_en`, `servidor_ahora` y
 `duracion_segundos`. El cupón queda `canjeado` en la misma transacción y no
@@ -441,6 +458,9 @@ puede reactivarse.
 | `cupon_no_disponible` | 409 | Cupón canjeado, anulado o vencido |
 | `cupon_no_encontrado` | 404 | UUID inexistente |
 | `cupon_ajeno` | 403 | Cupón de otro usuario |
+| `sucursal_invalida` | 400 | Identificador de sucursal no válido |
+| `sucursal_no_encontrada` | 404 | Sucursal inexistente o de otro negocio |
+| `sucursal_inactiva` | 403 | Sucursal inactiva |
 | `conflicto_idempotencia` | 409 | Clave reutilizada con otros parámetros |
 | `saldo_negativo` | 409 | Ajuste que dejaría saldo negativo |
 | `alianza_vencida` | 409 | Alianza fuera de vigencia |

@@ -479,6 +479,26 @@ export function marcarNotificacionLeida(id: number, token: string) {
   });
 }
 
+export function registrarDispositivoPush(expoPushToken: string, token: string) {
+  return apiRequest<{ registrado: boolean }>('/v1/notificaciones/dispositivo/', token, {
+    method: 'POST',
+    body: JSON.stringify({ expo_push_token: expoPushToken }),
+  });
+}
+
+export function eliminarDispositivoPush(expoPushToken: string, token: string) {
+  return apiRequest<{ eliminado: boolean }>('/v1/notificaciones/dispositivo/', token, {
+    method: 'DELETE',
+    body: JSON.stringify({ expo_push_token: expoPushToken }),
+  });
+}
+
+export function generarNotificacionPrueba(token: string) {
+  return apiRequest<Notificacion>('/v1/mi/notificaciones/prueba/', token, {
+    method: 'POST',
+  });
+}
+
 export function adquirirCupon(
   recompensa: number,
   claveIdempotencia: string,
@@ -490,9 +510,16 @@ export function adquirirCupon(
   });
 }
 
-export function canjearCupon(uuid: string, token: string) {
+// Con una sola sucursal activa no hace falta preguntar; con varias se exige
+// elegir una y sin sucursales activas el canje continúa sin sucursal.
+export function resolverSucursalInicial(sucursales: SucursalDirectorio[]): number | undefined {
+  return sucursales.length === 1 ? sucursales[0].id : undefined;
+}
+
+export function canjearCupon(uuid: string, token: string, sucursal?: number) {
   return apiRequest<CanjeResultado>(`/v1/cupones/${uuid}/canjear/`, token, {
     method: 'POST',
+    ...(sucursal !== undefined ? { body: JSON.stringify({ sucursal }) } : {}),
   });
 }
 

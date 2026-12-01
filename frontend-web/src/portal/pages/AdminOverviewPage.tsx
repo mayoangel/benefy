@@ -89,7 +89,7 @@ export default function AdminOverviewPage() {
               <div className="portal-admin-kpi-head">
                 <span>Negocios</span>
                 <span className="portal-admin-kpi-icon" aria-hidden="true">
-                  <img src={logoMark} alt="" width="488" height="319" />
+                  <PortalIcon name="sucursales" />
                 </span>
               </div>
               <strong>{negocios.length}</strong>

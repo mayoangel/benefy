@@ -15,13 +15,14 @@ import { DetailTicket } from '../components/DetailTicket';
 import {
   useBilleteraQuery,
   useCanjearCuponMutation,
+  useCatalogoQuery,
   useCuponesQuery,
   useHistorialQuery,
   useMarcarNotificacionMutation,
   useMarcarTodasNotificacionesMutation,
   useNotificacionesQuery,
 } from './queries';
-import type { Cupon, Tarjeta } from '../lib/api';
+import { ApiError, resolverSucursalInicial, type Cupon, type Tarjeta } from '../lib/api';
 import {
   cuponDisponible,
   estadoCupon,
@@ -332,12 +333,14 @@ export function RedeemScreen() {
   const paths = useCouponPaths();
   const cupones = useCuponesQuery();
   const canjear = useCanjearCuponMutation();
+  const coupon = cupones.data?.find(item => item.uuid === id);
+  const catalogo = useCatalogoQuery(coupon?.negocio ?? undefined);
+  const [sucursalId, setSucursalId] = useState<number>();
   const [resultado, setResultado] = useState<Awaited<ReturnType<typeof canjear.mutateAsync>>>();
   const [error, setError] = useState('');
   const [now, setNow] = useState(Date.now);
   const [showUsedPanel, setShowUsedPanel] = useState(false);
   const closeUsedPanel = useCallback(() => setShowUsedPanel(false), []);
-  const coupon = cupones.data?.find(item => item.uuid === id);
   const status = coupon ? statusLabel(coupon) : undefined;
 
   useEffect(() => {
@@ -356,11 +359,31 @@ export function RedeemScreen() {
     <Notice title="Este cupón ya no está disponible" retry={() => void cupones.refetch()} />
   </Screen>;
 
+  const sucursales = catalogo.data?.sucursales ?? [];
+  const seleccionValida = sucursalId !== undefined && sucursales.some(s => s.id === sucursalId) ? sucursalId : undefined;
+  const sucursalEfectiva = seleccionValida ?? resolverSucursalInicial(sucursales);
+  const sucursalNombre = sucursales.find(s => s.id === sucursalEfectiva)?.nombre;
+  const faltaSeleccion = sucursales.length > 1 && sucursalEfectiva === undefined;
+
   const generar = () => {
     setError('');
-    canjear.mutate(coupon.uuid, {
+    canjear.mutate({ uuid: coupon.uuid, sucursal: sucursalEfectiva }, {
       onSuccess: data => { setNow(Date.now()); setResultado(data); },
-      onError: err => setError(err instanceof Error ? err.message : 'No se pudo iniciar el canje.'),
+      onError: err => {
+        if (err instanceof ApiError && (
+          err.codigo === 'sucursal_invalida'
+          || err.codigo === 'sucursal_no_encontrada'
+          || err.codigo === 'sucursal_inactiva'
+        )) {
+          setError(err.codigo === 'sucursal_inactiva'
+            ? 'La sucursal seleccionada está inactiva. Elige otra sucursal.'
+            : 'La sucursal seleccionada ya no está disponible. Actualizamos la lista; elige de nuevo.');
+          setSucursalId(undefined);
+          void catalogo.refetch();
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'No se pudo iniciar el canje.');
+      },
     });
   };
 
@@ -386,6 +409,7 @@ export function RedeemScreen() {
               {seconds ? `${formatQrTime(seconds)} restantes` : 'Código vencido'}
             </Text>
             <Copy>{businessName(coupon)}</Copy>
+            {sucursalNombre ? <Copy>Sucursal: {sucursalNombre}</Copy> : null}
           </View>
           <View style={walletStyles.qrProgress} accessible accessibilityRole="progressbar"
             accessibilityLabel="Tiempo transcurrido" accessibilityValue={{ min: 0, max: 100, now: Math.round(progress), text: elapsedLabel }}>
@@ -420,9 +444,35 @@ export function RedeemScreen() {
     {status === 'Disponible' ? <Card>
       <Heading>Validación en caja</Heading>
       <Copy>Al generar el código, el cupón quedará reservado y el personal del comercio podrá verificarlo. Solo se muestra una vez.</Copy>
+      {coupon.negocio != null && <>
+        {catalogo.isLoading && <Copy>Cargando sucursales…</Copy>}
+        {catalogo.isError && <>
+          <Text accessibilityRole="alert" style={{ color: colors.dangerText }}>No se pudieron cargar las sucursales</Text>
+          <Button label="Reintentar" kind="quiet" onPress={() => { void catalogo.refetch(); }} />
+        </>}
+        {!catalogo.isLoading && !catalogo.isError && sucursales.length > 1 && <>
+          <Heading>Sucursal para el canje</Heading>
+          <Copy>Elige dónde presentarás el código.</Copy>
+          <View style={styles.row}>
+            {sucursales.map(s => {
+              const selected = sucursalEfectiva === s.id;
+              return <Pressable key={s.id} accessibilityRole="button" accessibilityLabel={s.nombre}
+                accessibilityState={{ selected }} onPress={() => setSucursalId(s.id)}
+                style={({ pressed }) => [walletStyles.chip, selected && walletStyles.chipSelected, pressed && styles.dim]}>
+                <Text style={[walletStyles.link, selected && walletStyles.chipText]}>{s.nombre}</Text>
+              </Pressable>;
+            })}
+          </View>
+        </>}
+        {!catalogo.isLoading && !catalogo.isError && sucursales.length === 1
+          && <Copy>Canjearás en {sucursales[0].nombre}.</Copy>}
+        {!catalogo.isLoading && !catalogo.isError && sucursales.length === 0
+          && <Copy>Este negocio no tiene sucursales activas. El canje se registrará sin sucursal.</Copy>}
+      </>}
       {error !== '' && <Text accessibilityRole="alert" style={{ color: colors.dangerText }}>{error}</Text>}
       <Button label={canjear.isPending ? 'Generando…' : 'Generar código de canje'} icon="qr-code"
-        disabled={canjear.isPending} onPress={generar} />
+        disabled={canjear.isPending || (coupon.negocio != null && (catalogo.isLoading || catalogo.isError))
+          || faltaSeleccion} onPress={generar} />
     </Card> : <Notice title={status === 'Canjeado' ? 'Este cupón ya fue utilizado' : 'Este cupón no está disponible'} />}
     <Button label="Ver en mi cartera" kind="quiet" onPress={() => router.navigate('/wallet')} />
   </Screen>;

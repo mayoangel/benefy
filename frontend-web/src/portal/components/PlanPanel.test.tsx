@@ -1,6 +1,6 @@
 import React from 'react';
-import { expect, test } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, expect, test } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 import PlanPanel from './PlanPanel';
@@ -46,6 +46,8 @@ const plan: PlanNegocio = {
   excedentes: ['alianzas_activas', 'alianzas_con_free'],
 };
 
+afterEach(cleanup);
+
 test('shows alliance limits and excedents in the plan panel', () => {
   render(
     <MemoryRouter>
@@ -60,4 +62,17 @@ test('shows alliance limits and excedents in the plan panel', () => {
   expect(screen.getByText('Alianzas con negocios del plan premium')).toBeTruthy();
   expect(screen.getByText('Proponer alianzas')).toBeTruthy();
   expect(screen.getAllByText('Solo plan premium')).toHaveLength(1);
+});
+
+test('highlights the current plan in a branded subscription header', () => {
+  render(
+    <MemoryRouter>
+      <PlanPanel plan={plan} />
+    </MemoryRouter>,
+  );
+
+  expect(screen.getByRole('heading', { name: 'Plan Free' })).toBeTruthy();
+  expect(screen.getByText('Activo')).toBeTruthy();
+  expect(screen.getByText('$0')).toBeTruthy();
+  expect(screen.getByText('sin límite de tiempo')).toBeTruthy();
 });

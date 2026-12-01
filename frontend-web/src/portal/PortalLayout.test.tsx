@@ -212,10 +212,22 @@ test('selector de negocio visible con varias membresías y filtro de sucursal pr
   expect(screen.getByRole('link', { name: 'Visitas' }).getAttribute('href')).toBe('/portal/negocio/1/visitas?sucursal=11');
 });
 
+test('el header del negocio muestra breadcrumb, título, sucursal y acciones principales', () => {
+  renderLayout('/portal/negocio/1');
+  const breadcrumb = screen.getByRole('navigation', { name: 'Migas de pan' });
+  expect(within(breadcrumb).getByRole('link', { name: 'Benefy' })).toBeTruthy();
+  expect(within(breadcrumb).getByText('Panel General')).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1, name: 'Café Aurora' })).toBeTruthy();
+  expect(screen.getByLabelText('Sucursal')).toBeTruthy();
+  expect(screen.getByRole('option', { name: 'Todas las sucursales (2 activas)' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Benef AI Insights' })).toBeTruthy();
+  expect(screen.getByText('Plan Free')).toBeTruthy();
+});
+
 test('Benef AI se abre desde el dashboard del negocio y se puede cerrar', async () => {
   const user = userEvent.setup();
   renderLayout('/portal/negocio/1');
-  const trigger = screen.getByRole('button', { name: 'Benef AI' });
+  const trigger = screen.getByRole('button', { name: 'Benef AI Insights' });
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
   await user.click(trigger);

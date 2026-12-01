@@ -6,12 +6,11 @@ de dominio. La entrada de URLs es `config/urls.py`.
 
 ## Funcionalidad
 
-- Autenticación con Supabase Auth y permisos según usuario, negocio y sucursal.
-- Perfil propio editable con foto validada contra Supabase Storage.
-- Onboarding comercial idempotente: perfil, negocio, membresía de dueño y plan
-  Free desde una sola captura.
-- Directorio de negocios activos para consumidores con búsqueda, filtro por
-  categoría y paginación.
+- 123 rutas API: CRUD administrativo, identidad/contexto/onboarding, baja de cuenta, directorio móvil, lealtad, planes, operaciones, invitaciones, alianzas, facturación Stripe Sandbox y proxy de Benef AI.
+- Verificación de sesiones Supabase Auth y permisos según usuario, negocio y sucursal.
+- Perfil propio editable con foto validada contra Supabase Storage y baja idempotente con anonimización y borrado de identidad Supabase.
+- Imágenes de logo y banner de negocio subidas a un bucket público de Supabase Storage desde el portal; el servidor valida formato y tamaño y conserva la service role.
+- Directorio de negocios activos para consumidores con búsqueda, filtro por categoría y paginación.
 - Respuestas móviles enriquecidas con nombre, slug y logo del negocio.
 - Aislamiento por sucursal en visitas, registros de actividad, canjes y métricas.
 - Planes Free/Premium con límites configurables, Free automático, cambio manual
@@ -67,8 +66,14 @@ y limpiar avatares.
 La imagen de producción es `Dockerfile.prod`, con Gunicorn, WhiteNoise y un
 entrypoint que ejecuta `collectstatic`. Railway detecta `railway.json`.
 
+<<<<<<< HEAD
+Las migraciones se ejecutan en un release controlado, no en cada réplica. La
+service role de Supabase solo se usa en el servidor para operaciones de Auth y
+Storage; nunca se envía al navegador.
+=======
 El procedimiento completo, variables, dominio, migraciones y rollback está en
 [operaciones](../docs/operaciones.md).
+>>>>>>> origin/dev
 
 Las migraciones se ejecutan en un release controlado, no en cada réplica. No se
 aplican seeds ni resets al arrancar.
@@ -108,8 +113,18 @@ python manage.py test core.tests --noinput
 Las pruebas de demostración e históricas están separadas en
 `backend/optional_tests/` y no forman parte del CI:
 
+<<<<<<< HEAD
+Para logos y banners, crea en Supabase Storage un bucket público llamado
+`business-assets` (o configura `SUPABASE_STORAGE_BUCKET_NEGOCIOS`). El acceso de
+escritura se realiza desde el backend con la service role; no expongas esa clave
+en el frontend. Se aceptan PNG, JPG y WebP de hasta 5 MB por imagen.
+
+Consulta [la guía de desarrollo](../docs/desarrollo-demo.md) y
+[el dataset de demo](../docs/demo-dataset.md).
+=======
 ```bash
 python manage.py test optional_tests
 ```
 
 No ejecutes pruebas contra el Supabase remoto de producción.
+>>>>>>> origin/dev

@@ -132,6 +132,28 @@ export default function BusinessSettingsPage() {
     setOk(null);
   }
 
+  function seleccionarImagen(
+    archivo: File | null,
+    actualizarArchivo: (archivo: File | null) => void,
+  ) {
+    if (!archivo) return;
+    const tipoValido = ['image/jpeg', 'image/png', 'image/webp'].includes(archivo.type)
+      || /\.(jpe?g|png|webp)$/i.test(archivo.name);
+    if (!tipoValido) {
+      actualizarArchivo(null);
+      setError('Selecciona una imagen PNG, JPG o WebP.');
+      return;
+    }
+    if (!archivo.size || archivo.size > 5 * 1024 * 1024) {
+      actualizarArchivo(null);
+      setError('La imagen debe pesar más de 0 y no exceder 5 MB.');
+      return;
+    }
+    actualizarArchivo(archivo);
+    setError(null);
+    setOk(null);
+  }
+
   async function guardar(event: FormEvent) {
     event.preventDefault();
     if (!negocio || negocio.id !== id || busy) return;
