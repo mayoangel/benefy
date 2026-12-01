@@ -13,6 +13,63 @@ import { PortalError, PortalLoading } from '../components/PortalState.tsx';
 import PlanPanel from '../components/PlanPanel.tsx';
 import { usePlan } from '../hooks/usePlan.ts';
 
+type BusinessImageFieldProps = {
+  id: string;
+  label: string;
+  currentUrl: string | null;
+  file: File | null;
+  shape: 'logo' | 'banner';
+  onChange: (file: File | null) => void;
+};
+
+function BusinessImageField({
+  id,
+  label,
+  currentUrl,
+  file,
+  shape,
+  onChange,
+}: BusinessImageFieldProps) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!file) {
+      setPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const imageUrl = previewUrl ?? currentUrl;
+
+  return (
+    <div className={`portal-brand-upload is-${shape}`}>
+      <div className="portal-brand-preview">
+        {imageUrl ? (
+          <img src={imageUrl} alt={file ? `Vista previa: ${label.toLowerCase()}` : `${label} actual`} />
+        ) : (
+          <span aria-hidden="true">{shape === 'logo' ? 'Logo' : 'Banner'}</span>
+        )}
+      </div>
+      <div className="portal-brand-upload-content">
+        <label htmlFor={id}>{label}</label>
+        <input
+          id={id}
+          name={shape}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"
+          aria-describedby={`${id}-help`}
+          onChange={(event) => onChange(event.target.files?.[0] ?? null)}
+        />
+        <small id={`${id}-help`}>PNG, JPG o WebP · máximo 5 MB</small>
+        {file ? <span className="portal-brand-upload-name">{file.name}</span> : null}
+      </div>
+    </div>
+  );
+}
+
 function firmaNegocio(negocio: NegocioDetalle) {
   return JSON.stringify({
     nombre: negocio.nombre,
@@ -40,7 +97,17 @@ export default function BusinessSettingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [mostrarQr, setMostrarQr] = useState(false);
-  const dirty = Boolean(negocio && original && firmaNegocio(negocio) !== firmaNegocio(original));
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const dirty = Boolean(
+    negocio
+    && original
+    && (
+      firmaNegocio(negocio) !== firmaNegocio(original)
+      || logoFile
+      || bannerFile
+    ),
+  );
   const { confirmClose } = useUnsavedChanges(dirty);
 
   const requestGuard = useRequestGuard(Number(negocioId));
@@ -53,6 +120,8 @@ export default function BusinessSettingsPage() {
       if (!vigente()) return;
       setNegocio(respuesta);
       setOriginal(respuesta);
+      setLogoFile(null);
+      setBannerFile(null);
     } catch (err) {
       if (!vigente()) return;
       setError(err instanceof Error ? err.message : 'No se pudo cargar el negocio.');
@@ -70,6 +139,28 @@ export default function BusinessSettingsPage() {
     setOk(null);
   }
 
+  function seleccionarImagen(
+    archivo: File | null,
+    actualizarArchivo: (archivo: File | null) => void,
+  ) {
+    if (!archivo) return;
+    const tipoValido = ['image/jpeg', 'image/png', 'image/webp'].includes(archivo.type)
+      || /\.(jpe?g|png|webp)$/i.test(archivo.name);
+    if (!tipoValido) {
+      actualizarArchivo(null);
+      setError('Selecciona una imagen PNG, JPG o WebP.');
+      return;
+    }
+    if (!archivo.size || archivo.size > 5 * 1024 * 1024) {
+      actualizarArchivo(null);
+      setError('La imagen debe pesar más de 0 y no exceder 5 MB.');
+      return;
+    }
+    actualizarArchivo(archivo);
+    setError(null);
+    setOk(null);
+  }
+
   async function guardar(event: FormEvent) {
     event.preventDefault();
     if (!negocio) return;
@@ -77,19 +168,22 @@ export default function BusinessSettingsPage() {
     setError(null);
     setOk(null);
     try {
-      const actualizado = await api.updateBusiness(id, {
-        nombre: negocio.nombre,
-        descripcion: negocio.descripcion ?? '',
-        direccion: negocio.direccion,
-        telefono: negocio.telefono ?? '',
-        correo: negocio.correo,
-        logo_url: negocio.logo_url ?? '',
-        banner_url: negocio.banner_url ?? '',
-        zona_horaria: negocio.zona_horaria,
-        categoria: negocio.categoria,
-      });
+      const datos = new FormData();
+      datos.set('nombre', negocio.nombre);
+      datos.set('descripcion', negocio.descripcion ?? '');
+      datos.set('direccion', negocio.direccion);
+      datos.set('telefono', negocio.telefono ?? '');
+      datos.set('correo', negocio.correo);
+      datos.set('zona_horaria', negocio.zona_horaria);
+      datos.set('categoria', String(negocio.categoria));
+      if (logoFile) datos.set('logo', logoFile);
+      if (bannerFile) datos.set('banner', bannerFile);
+
+      const actualizado = await api.updateBusiness(id, datos);
       setNegocio(actualizado);
       setOriginal(actualizado);
+      setLogoFile(null);
+      setBannerFile(null);
       setOk('Los datos del negocio se guardaron.');
       await refreshContext();
     } catch (err) {
@@ -177,21 +271,25 @@ export default function BusinessSettingsPage() {
             />
           </label>
         </PortalFormSection>
-        <PortalFormSection title="Recursos de marca" description="Enlaces a las imágenes de tu negocio.">
-<label htmlFor="portal-businesssettings-7">
-            <span>URL del logo</span>
-            <input id="portal-businesssettings-7" name="logo_url"
-              value={negocio.logo_url ?? ''}
-              onChange={(event) => actualizar('logo_url', event.target.value)}
-            />
-          </label>
-<label htmlFor="portal-businesssettings-8">
-            <span>URL del banner</span>
-            <input id="portal-businesssettings-8" name="banner_url"
-              value={negocio.banner_url ?? ''}
-              onChange={(event) => actualizar('banner_url', event.target.value)}
-            />
-          </label>
+        <PortalFormSection title="Recursos de marca" description="Sube las imágenes que identificarán tu negocio.">
+          <BusinessImageField
+            key={logoFile?.name ?? 'logo'}
+            id="portal-businesssettings-logo"
+            label="Logo del negocio"
+            currentUrl={negocio.logo_url}
+            file={logoFile}
+            shape="logo"
+            onChange={(archivo) => seleccionarImagen(archivo, setLogoFile)}
+          />
+          <BusinessImageField
+            key={bannerFile?.name ?? 'banner'}
+            id="portal-businesssettings-banner"
+            label="Banner del negocio"
+            currentUrl={negocio.banner_url}
+            file={bannerFile}
+            shape="banner"
+            onChange={(archivo) => seleccionarImagen(archivo, setBannerFile)}
+          />
         </PortalFormSection>
         <div className="portal-form-actions">
           <span className={negocio.status ? 'portal-badge is-on' : 'portal-badge'}>
@@ -203,6 +301,8 @@ export default function BusinessSettingsPage() {
             disabled={busy || !dirty}
             onClick={() => confirmClose(() => {
               if (original) setNegocio(original);
+              setLogoFile(null);
+              setBannerFile(null);
               setOk('Cambios descartados.');
             })}
           >

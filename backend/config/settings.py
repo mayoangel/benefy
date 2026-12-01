@@ -260,13 +260,16 @@ CSRF_COOKIE_SECURE = _env_bool('CSRF_COOKIE_SECURE', IS_PRODUCTION)
 # Auth verifica tokens en Supabase; los permisos se resuelven con los datos de Django.
 SUPABASE_URL = os.getenv('SUPABASE_URL', '').rstrip('/')
 SUPABASE_PUBLISHABLE_KEY = os.getenv('SUPABASE_PUBLISHABLE_KEY', '')
-# Secreto de servidor para la Admin API (borrado de identidades). Nunca se expone al cliente.
+# Clave de servidor para Admin API y Storage. Nunca se expone al cliente.
 SUPABASE_SERVICE_ROLE_KEY = os.getenv('SUPABASE_SERVICE_ROLE_KEY', '').strip()
 
 # Avatares: el móvil sube a Supabase Storage y Django valida la URL y el objeto.
 SUPABASE_STORAGE_BUCKET_AVATARS = os.getenv(
     'SUPABASE_STORAGE_BUCKET_AVATARS', 'avatars',
 ).strip() or 'avatars'
+SUPABASE_STORAGE_BUCKET_NEGOCIOS = os.getenv(
+    'SUPABASE_STORAGE_BUCKET_NEGOCIOS', 'business-assets',
+).strip() or 'business-assets'
 SUPABASE_STORAGE_MAX_BYTES = _env_int(
     'SUPABASE_STORAGE_MAX_BYTES', 5 * 1024 * 1024,
 )

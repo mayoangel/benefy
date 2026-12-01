@@ -1,10 +1,12 @@
-"""Validación y limpieza de avatares en Supabase Storage."""
+"""Operaciones de imágenes de perfil y negocio en Supabase Storage."""
 
 import json
+import re
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import uuid4
 
 from django.conf import settings
 
@@ -29,6 +31,10 @@ class SupabaseStorageNoConfigurado(ErrorSupabaseStorage):
         super().__init__(
             'La limpieza de avatares en Supabase Storage no está configurada.',
         )
+
+
+class ImagenNegocioInvalida(Exception):
+    pass
 
 
 def _storage_configurado():
@@ -221,3 +227,130 @@ def validar_foto_perfil(url, supabase_uid):
             'La foto excede el tamaño máximo permitido.',
         )
     return url
+
+
+def leer_imagen_negocio(archivo):
+    """Valida el contenido real de un archivo antes de subirlo."""
+    if not archivo.size or archivo.size > settings.SUPABASE_STORAGE_MAX_BYTES:
+        raise ImagenNegocioInvalida(
+            'La imagen debe pesar más de 0 y no exceder 5 MB.',
+        )
+    try:
+        contenido = archivo.read()
+    except OSError:
+        raise ImagenNegocioInvalida(
+            'No se pudo leer el archivo seleccionado.',
+        ) from None
+    if not contenido or len(contenido) > settings.SUPABASE_STORAGE_MAX_BYTES:
+        raise ImagenNegocioInvalida(
+            'La imagen debe pesar más de 0 y no exceder 5 MB.',
+        )
+
+    tipo = None
+    extension = None
+    if contenido.startswith(b'\x89PNG\r\n\x1a\n'):
+        tipo, extension = 'image/png', 'png'
+    elif contenido.startswith(b'\xff\xd8\xff'):
+        tipo, extension = 'image/jpeg', 'jpg'
+    elif (
+        len(contenido) >= 12
+        and contenido.startswith(b'RIFF')
+        and contenido[8:12] == b'WEBP'
+    ):
+        tipo, extension = 'image/webp', 'webp'
+
+    if tipo is None or tipo not in settings.SUPABASE_STORAGE_ALLOWED_TYPES:
+        raise ImagenNegocioInvalida(
+            'El archivo debe ser una imagen PNG, JPG o WebP válida.',
+        )
+    return contenido, tipo, extension
+
+
+def subir_imagen_negocio(negocio_id, campo, contenido, tipo, extension):
+    """Sube una imagen validada y devuelve su URL pública y ruta privada."""
+    if campo not in ('logo', 'banner'):
+        raise ValueError('El tipo de imagen de negocio no es válido.')
+    if not _storage_configurado():
+        raise ErrorSupabaseStorage(
+            'La carga de imágenes de negocio no está configurada en el servidor.',
+        )
+
+    bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+    ruta = f'{negocio_id}/{campo}-{uuid4().hex}.{extension}'
+    objeto = f'{quote(bucket, safe="")}/{quote(ruta, safe="/")}'
+    url = f'{settings.SUPABASE_URL}/storage/v1/object/{objeto}'
+    request = Request(
+        url,
+        data=contenido,
+        method='POST',
+        headers={
+            'Authorization': f'Bearer {settings.SUPABASE_SERVICE_ROLE_KEY}',
+            'apikey': settings.SUPABASE_SERVICE_ROLE_KEY,
+            'Content-Type': tipo,
+            'Cache-Control': 'max-age=3600',
+            'x-upsert': 'false',
+        },
+    )
+    try:
+        with build_opener(NoRedirects()).open(request, timeout=15):
+            pass
+    except HTTPError as error:
+        raise ErrorSupabaseStorage(
+            f'Supabase Storage rechazó la imagen (HTTP {error.code}).',
+            status_code=error.code,
+        ) from None
+    except (URLError, TimeoutError, OSError, ValueError, HTTPException):
+        raise ErrorSupabaseStorage(
+            'No se pudo subir la imagen a Supabase Storage.',
+        ) from None
+
+    public_url = (
+        f'{settings.SUPABASE_URL}/storage/v1/object/public/{objeto}'
+    )
+    return public_url, ruta
+
+
+def ruta_imagen_negocio(url, negocio_id):
+    """Devuelve solo rutas de imágenes Benefy válidas del negocio indicado."""
+    if not url:
+        return None
+    bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+    base = urlsplit(
+        f'{settings.SUPABASE_URL}/storage/v1/object/public/{quote(bucket, safe="")}/',
+    )
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme != base.scheme
+        or parsed.netloc != base.netloc
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.startswith(base.path)
+    ):
+        return None
+    ruta = unquote(parsed.path[len(base.path):])
+    if re.fullmatch(
+        rf'{negocio_id}/(?:logo|banner)-[0-9a-f]{{32}}\.(?:jpg|png|webp)',
+        ruta,
+    ):
+        return ruta
+    return None
+
+
+def eliminar_imagen_negocio(ruta, negocio_id):
+    """Elimina un objeto generado por Benefy dentro de su carpeta de negocio."""
+    if ruta_imagen_negocio(
+        f'{settings.SUPABASE_URL}/storage/v1/object/public/'
+        f'{quote(settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS, safe="")}/'
+        f'{quote(ruta, safe="/")}',
+        negocio_id,
+    ) != ruta:
+        raise ErrorSupabaseStorage(
+            'La ruta de la imagen no pertenece al negocio indicado.',
+        )
+    bucket = quote(settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS, safe='')
+    _solicitud(
+        'DELETE',
+        f'{settings.SUPABASE_URL}/storage/v1/object/{bucket}',
+        {'prefixes': [ruta]},
+        permitir_404=True,
+    )

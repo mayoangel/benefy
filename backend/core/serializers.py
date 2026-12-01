@@ -255,8 +255,6 @@ class NegocioSerializerUpdate(serializers.ModelSerializer):
             "direccion",
             "telefono",
             "correo",
-            "logo_url",
-            "banner_url",
             "slug",
             "zona_horaria",
             "status",

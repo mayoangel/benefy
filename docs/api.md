@@ -58,6 +58,16 @@ dueños. Las escrituras genéricas de `registro-actividad`, `progreso-usuario`,
 `cupon-usuario`, `canje` y `alianza` responden `405`; esos datos solo se crean o
 modifican con los endpoints transaccionales correspondientes.
 
+### Logo y banner del negocio
+
+`PATCH /api/v1/negocio/actualizar/{id}/` admite `multipart/form-data` y conserva
+los campos habituales de edición. Para cambiar imágenes, adjunta el archivo en
+`logo` o `banner`; no se aceptan valores `logo_url` ni `banner_url`. Solo puede
+hacerlo el propietario o un administrador del sistema. Se validan el contenido
+real del archivo y un máximo de 5 MB por imagen; los formatos permitidos son
+PNG, JPG y WebP. La respuesta incluye el negocio actualizado con sus URLs
+públicas de Storage.
+
 ## Identidad
 
 | Método | Ruta | Uso |

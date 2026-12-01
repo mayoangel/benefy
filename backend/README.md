@@ -9,6 +9,7 @@ de dominio. La entrada de URLs es `config/urls.py`.
 - 123 rutas API: CRUD administrativo, identidad/contexto/onboarding, baja de cuenta, directorio móvil, lealtad, planes, operaciones, invitaciones, alianzas, facturación Stripe Sandbox y proxy de Benef AI.
 - Verificación de sesiones Supabase Auth y permisos según usuario, negocio y sucursal.
 - Perfil propio editable con foto validada contra Supabase Storage y baja idempotente con anonimización y borrado de identidad Supabase.
+- Imágenes de logo y banner de negocio subidas a un bucket público de Supabase Storage desde el portal; el servidor valida formato y tamaño y conserva la service role.
 - Directorio de negocios activos para consumidores con búsqueda, filtro por categoría y paginación.
 - Respuestas móviles enriquecidas con nombre, slug y logo del negocio.
 - Onboarding comercial idempotente: perfil, negocio, membresía de dueño y plan Free desde una sola captura.
@@ -36,7 +37,8 @@ procedimiento completo, variables, dominio y migraciones está en
 [migraciones de producción](../docs/migraciones-produccion.md).
 
 Las migraciones se ejecutan en un release controlado, no en cada réplica. La
-service role de Supabase solo se usa en el servidor para eliminar identidades.
+service role de Supabase solo se usa en el servidor para operaciones de Auth y
+Storage; nunca se envía al navegador.
 
 Consulta [API](../docs/api.md) para las rutas,
 [autenticación](../docs/autenticacion.md) para la matriz de acceso,
@@ -77,6 +79,11 @@ revisión expresa del destino y respaldo. Las pruebas utilizan una base local
 La URL y clave publicable de Supabase verifican las sesiones; las contraseñas
 PostgreSQL y claves administrativas nunca se envían al navegador. Evita imprimir
 `docker compose config` sin `--quiet`: muestra valores privados.
+
+Para logos y banners, crea en Supabase Storage un bucket público llamado
+`business-assets` (o configura `SUPABASE_STORAGE_BUCKET_NEGOCIOS`). El acceso de
+escritura se realiza desde el backend con la service role; no expongas esa clave
+en el frontend. Se aceptan PNG, JPG y WebP de hasta 5 MB por imagen.
 
 Consulta [la guía de desarrollo](../docs/desarrollo-demo.md) y
 [el dataset de demo](../docs/demo-dataset.md).

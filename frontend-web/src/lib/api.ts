@@ -9,6 +9,7 @@ import type {
   ContextoPortal,
   CuponResumen,
   DinamicaResumen,
+  FeedActividad,
   FacturacionNegocio,
   InvitacionResumen,
   MembresiaResumen,
@@ -100,7 +101,7 @@ async function request<T>(
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   headers.set('Authorization', `Bearer ${token}`);
-  if (init.body !== undefined && !headers.has('Content-Type')) {
+  if (init.body !== undefined && !esFormData(init.body) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
@@ -157,6 +158,10 @@ function query(params: Record<string, ValorQuery>): string {
   });
   const texto = search.toString();
   return texto ? `?${texto}` : '';
+}
+
+function esFormData(valor: unknown): valor is FormData {
+  return typeof FormData !== 'undefined' && valor instanceof FormData;
 }
 
 export const api = {
@@ -251,8 +256,14 @@ export const api = {
   getBusiness: (id: number) => request<NegocioResumen>(`/negocio/detalle/${id}/`),
   getBusinessDetail: (id: number) =>
     request<NegocioDetalle>(`/negocio/detalle/${id}/`),
-  updateBusiness: (id: number, data: Record<string, unknown>) =>
-    request<NegocioDetalle>(`/negocio/actualizar/${id}/`, jsonRequest('PATCH', data)),
+  updateBusiness: (id: number, data: Record<string, unknown> | FormData) =>
+    request<NegocioDetalle>(
+      `/negocio/actualizar/${id}/`,
+      {
+        method: 'PATCH',
+        body: esFormData(data) ? data : JSON.stringify(data),
+      },
+    ),
   getBusinesses: () => request<NegocioResumen[]>('/negocios/listar/'),
   getBranches: () => request<SucursalResumen[]>('/sucursales/listar/'),
   getBranchDetail: (id: number) =>
@@ -290,6 +301,10 @@ export const api = {
   ) => request<MetricasPortal>(
     `/negocios/${businessId}/metricas/${query(options)}`,
   ),
+  getBusinessActivity: (businessId: number, params: Record<string, ValorQuery> = {}) =>
+    request<FeedActividad>(
+      `/negocios/${businessId}/actividad/${query(params)}`,
+    ),
   getBusinessVisits: (businessId: number, params: Record<string, ValorQuery> = {}) =>
     request<PaginaResultados<VisitaResumen>>(
       `/negocios/${businessId}/visitas/${query(params)}`,

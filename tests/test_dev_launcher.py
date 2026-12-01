@@ -56,6 +56,15 @@ class LauncherTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r'\.env\.example'):
                 dev.initialize()
 
+    def test_init_preserves_service_configuration_for_compose(self):
+        dev = self.launcher()
+        with tempfile.TemporaryDirectory() as directory:
+            dev.CONFIG = Path(directory) / '.env'
+            dev.initialize(ROOT / '.env.example')
+            env = dev.compose_environment(local=True)
+            self.assertEqual(env['BENEF_AI_SERVICE_TOKEN'], 'replace-with-a-random-service-token')
+            self.assertEqual(env['GEMINI_API_KEY'], 'your_gemini_key')
+
     def test_file_wins_over_stale_terminal_database_configuration(self):
         dev = self.launcher()
         with tempfile.TemporaryDirectory() as directory:

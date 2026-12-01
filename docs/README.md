@@ -14,11 +14,11 @@ propia guía.
 | [Aplicación móvil](./movil.md) | Pantallas, endpoints, caché, configuración y verificación Expo |
 | [Reglas de lealtad](./reglas-lealtad.md) | Visitas, puntos, tarjetas, cupones y canje |
 | [Planes Free y Premium](./planes-free-premium.md) | Límites, suscripciones y cambios de plan |
-| [Desarrollo y demo](./desarrollo-demo.md) | Compose, recarga automática, configuración y pruebas |
+| [Desarrollo y demo](./desarrollo-demo.md) | Compose, configuración inicial, arranque local y acceso por rol |
 | [Despliegue en Railway](./despliegue-railway.md) | Imagen de producción, variables, dominio y verificación |
 | [Despliegue de Benef AI](./despliegue-benef-ai.md) | Servicio FastAPI, red privada, timeouts y health checks |
 | [Migraciones de producción](./migraciones-produccion.md) | Respaldo, aplicación, verificación y recuperación |
-| [Dataset de presentación](./demo-dataset.md) | Cuentas, negocios, respaldo e inicialización/reinicio |
+| [Dataset de presentación](./demo-dataset.md) | Cuentas, negocios, respaldo e inicialización protegida |
 | [Benefy SRS.pdf](./Benefy%20SRS.pdf) | Especificación de requisitos de software, revisión 1.0 |
 
 El SRS describe requisitos de producto, no funcionalidades terminadas. Las

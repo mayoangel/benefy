@@ -1,8 +1,10 @@
 """Pruebas del contexto del portal y aislamiento por sucursal."""
 
-from datetime import timedelta
+from datetime import date, timedelta
+from uuid import uuid4
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core import models
@@ -198,6 +200,7 @@ class AislamientoSucursalTests(TestCase):
         self.assertEqual(employee.data, [])
 
     def test_metricas_por_sucursal(self):
+        crear_cupon(self.consumer1, self.business, self.reward)
         owner = self.get(
             self.owner, f'/api/v1/negocios/{self.business.pk}/metricas/',
         )
@@ -213,18 +216,88 @@ class AislamientoSucursalTests(TestCase):
 
         self.assertEqual(owner.data['alcance'], 'negocio')
         self.assertEqual(owner.data['visitas_validas'], 2)
+        self.assertEqual(owner.data['visitas_por_dia'], [{
+            'fecha': fecha_negocio(self.business).isoformat(),
+            'total': 2,
+        }])
         self.assertEqual(owner.data['cupones_canjeados'], 2)
+        self.assertEqual(owner.data['top_recompensas'], [{
+            'titulo': self.reward.titulo,
+            'total': 2,
+        }])
         self.assertIsNotNone(owner.data['puntos_otorgados'])
 
         for response in (supervisor, employee):
             self.assertEqual(response.data['alcance'], 'sucursal')
             self.assertEqual(response.data['visitas_validas'], 1)
+            self.assertEqual(response.data['visitas_por_dia'], [{
+                'fecha': fecha_negocio(self.business).isoformat(),
+                'total': 1,
+            }])
             self.assertEqual(response.data['cupones_canjeados'], 1)
+            self.assertEqual(response.data['top_recompensas'], [])
             self.assertIsNone(response.data['puntos_otorgados'])
             self.assertEqual(response.data['sucursales'], [self.branch1.pk])
+            self.assertIsNone(response.data['periodo_anterior']['puntos_otorgados'])
+            self.assertIsNone(response.data['periodo_anterior']['cupones_emitidos'])
 
         self.assertEqual(admin.data['alcance'], 'negocio')
         self.assertEqual(admin.data['visitas_validas'], 2)
+
+    def test_metricas_compara_periodos_y_cuenta_clientes_recurrentes(self):
+        hoy = fecha_negocio(self.business)
+        models.RegistroActividad.objects.create(
+            usuario=self.consumer1,
+            negocio=self.business,
+            sucursal=self.branch1,
+            tipo='visita',
+            fecha_negocio=hoy - timedelta(days=1),
+            es_valida=True,
+        )
+
+        response = self.get(
+            self.owner,
+            f'/api/v1/negocios/{self.business.pk}/metricas/'
+            f'?desde={hoy.isoformat()}&hasta={hoy.isoformat()}',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['visitas_validas'], 2)
+        self.assertEqual(response.data['clientes_unicos'], 2)
+        self.assertEqual(response.data['clientes_recurrentes'], 1)
+        anterior = response.data['periodo_anterior']
+        self.assertEqual(anterior['desde'], (hoy - timedelta(days=1)).isoformat())
+        self.assertEqual(anterior['hasta'], (hoy - timedelta(days=1)).isoformat())
+        self.assertEqual(anterior['visitas_validas'], 1)
+        self.assertEqual(anterior['clientes_unicos'], 1)
+        self.assertEqual(anterior['clientes_recurrentes'], 0)
+        self.assertEqual(anterior['cupones_canjeados'], 0)
+
+    def test_metricas_default_cubre_exactamente_30_dias(self):
+        response = self.get(
+            self.owner,
+            f'/api/v1/negocios/{self.business.pk}/metricas/',
+        )
+        self.assertEqual(response.status_code, 200)
+        desde = date.fromisoformat(response.data['desde'])
+        hasta = date.fromisoformat(response.data['hasta'])
+        self.assertEqual((hasta - desde).days + 1, 30)
+        anterior_desde = date.fromisoformat(response.data['periodo_anterior']['desde'])
+        anterior_hasta = date.fromisoformat(response.data['periodo_anterior']['hasta'])
+        self.assertEqual((anterior_hasta - anterior_desde).days + 1, 30)
+        self.assertEqual(anterior_hasta, desde - timedelta(days=1))
+
+    def test_metricas_no_cuenta_canjes_anulados(self):
+        self.canje1.anulado = True
+        self.canje1.save(update_fields=['anulado'])
+
+        response = self.get(
+            self.owner,
+            f'/api/v1/negocios/{self.business.pk}/metricas/',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['cupones_canjeados'], 1)
 
     def test_supervisor_no_filtra_otra_sucursal(self):
         response = self.get(
@@ -241,4 +314,77 @@ class AislamientoSucursalTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['alcance'], 'sucursal')
         self.assertEqual(response.data['visitas_validas'], 1)
+        self.assertEqual(response.data['visitas_por_dia'], [{
+            'fecha': fecha_negocio(self.business).isoformat(),
+            'total': 1,
+        }])
         self.assertIsNone(response.data['puntos_otorgados'])
+
+    def test_actividad_reciente_combina_eventos_y_restringe_alcance(self):
+        models.MovimientoPuntos.objects.create(
+            usuario=self.consumer1,
+            negocio=self.business,
+            tipo='otorgado',
+            cantidad=25,
+            descripcion='Puntos por visita',
+        )
+        self.canje2.token_validacion = uuid4()
+        self.canje2.expira_en = timezone.now() + timedelta(minutes=5)
+        self.canje2.save(update_fields=['token_validacion', 'expira_en'])
+        url = f'/api/v1/negocios/{self.business.pk}/actividad/'
+
+        owner = self.get(self.owner, url)
+        supervisor = self.get(self.supervisor, url)
+        filtrado = self.get(self.owner, f'{url}?sucursal={self.branch1.pk}')
+        no_autorizado = self.get(self.consumer1, url)
+
+        self.assertEqual(owner.status_code, 200)
+        self.assertEqual(owner.data['count'], 5)
+        self.assertEqual(len(owner.data['results']), 5)
+        self.assertEqual(
+            {evento['tipo'] for evento in owner.data['results']},
+            {'visita', 'canje', 'puntos'},
+        )
+        self.assertEqual(
+            next(
+                evento['estado'] for evento in owner.data['results']
+                if evento['id'] == f'canje-{self.canje2.pk}'
+            ),
+            'pendiente',
+        )
+        movimiento = next(
+            evento for evento in owner.data['results']
+            if evento['tipo'] == 'puntos'
+        )
+        self.assertEqual(
+            movimiento['usuario_nombre'],
+            f'{self.consumer1.nombre} {self.consumer1.apellido}',
+        )
+        self.assertEqual(movimiento['cantidad'], 25)
+        self.assertIsNone(movimiento['sucursal_nombre'])
+
+        self.assertEqual(supervisor.status_code, 200)
+        self.assertEqual(supervisor.data['count'], 2)
+        self.assertNotIn(
+            'puntos', {evento['tipo'] for evento in supervisor.data['results']},
+        )
+        self.assertEqual(filtrado.data['count'], 2)
+        self.assertEqual(
+            {evento['sucursal_nombre'] for evento in filtrado.data['results']},
+            {'Centro'},
+        )
+        self.assertEqual(no_autorizado.status_code, 403)
+
+    def test_actividad_reciente_busca_cliente_sin_exponer_otros_registros(self):
+        response = self.get(
+            self.owner,
+            f'/api/v1/negocios/{self.business.pk}/actividad/'
+            f'?buscar={self.consumer1.correo}',
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 2)
+        self.assertEqual(
+            {evento['usuario_correo'] for evento in response.data['results']},
+            {self.consumer1.correo},
+        )

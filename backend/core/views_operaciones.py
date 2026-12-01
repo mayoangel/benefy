@@ -3,8 +3,9 @@
 from datetime import date
 
 from django.db import transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
@@ -196,6 +197,142 @@ class CanjesNegocioAPIView(APIView):
         pagina = paginador.paginate_queryset(queryset, request)
         datos = serializers.CanjeSerializerList(pagina, many=True).data
         return paginador.get_paginated_response(datos)
+
+
+class ActividadRecienteNegocioAPIView(APIView):
+    permission_classes = [permissions.EsUsuarioBenefy]
+    limite = 8
+
+    def get(self, request, pk):
+        negocio, es_dueno, sucursales, error = _negocio_y_alcance(request, pk)
+        if error:
+            return error
+        sucursal, error = _sucursal_filtrada(
+            request, negocio, sucursales,
+        )
+        if error:
+            return error
+
+        buscar = request.query_params.get('buscar', '').strip()
+        if len(buscar) > 100:
+            return _error(
+                'busqueda_invalida',
+                'La búsqueda no puede exceder 100 caracteres.',
+            )
+
+        visitas = models.RegistroActividad.objects.filter(
+            negocio=negocio,
+        ).select_related('usuario', 'sucursal')
+        canjes = models.Canje.objects.filter(
+            negocio=negocio,
+        ).select_related('cupon__usuario', 'cupon__recompensa', 'sucursal')
+        if not es_dueno:
+            visitas = visitas.filter(sucursal__in=sucursales)
+            canjes = canjes.filter(sucursal__in=sucursales)
+        if sucursal is not None:
+            visitas = visitas.filter(sucursal=sucursal)
+            canjes = canjes.filter(sucursal=sucursal)
+
+        if buscar:
+            filtro_usuario = (
+                Q(usuario__nombre__icontains=buscar)
+                | Q(usuario__apellido__icontains=buscar)
+                | Q(usuario__correo__icontains=buscar)
+            )
+            visitas = visitas.filter(filtro_usuario)
+            canjes = canjes.filter(
+                Q(cupon__usuario__nombre__icontains=buscar)
+                | Q(cupon__usuario__apellido__icontains=buscar)
+                | Q(cupon__usuario__correo__icontains=buscar)
+                | Q(cupon__titulo_beneficio__icontains=buscar)
+            )
+
+        movimientos = models.MovimientoPuntos.objects.none()
+        if es_dueno and sucursal is None:
+            movimientos = models.MovimientoPuntos.objects.filter(
+                negocio=negocio,
+            ).select_related('usuario')
+            if buscar:
+                movimientos = movimientos.filter(
+                    Q(usuario__nombre__icontains=buscar)
+                    | Q(usuario__apellido__icontains=buscar)
+                    | Q(usuario__correo__icontains=buscar)
+                    | Q(descripcion__icontains=buscar)
+                )
+
+        total = visitas.count() + canjes.count() + movimientos.count()
+        eventos = []
+
+        def agregar_evento(*, tipo, objeto, usuario, estado, sucursal_nombre,
+                           titulo_beneficio=None, cantidad=None,
+                           movimiento_tipo=None, monto_transaccion=None):
+            nombre = ' '.join(
+                parte for parte in (usuario.nombre, usuario.apellido) if parte
+            ).strip()
+            eventos.append((objeto.fecha, {
+                'id': f'{tipo}-{objeto.pk}',
+                'tipo': tipo,
+                'usuario': usuario.pk,
+                'usuario_nombre': nombre,
+                'usuario_correo': usuario.correo,
+                'sucursal_nombre': sucursal_nombre,
+                'fecha': objeto.fecha.isoformat(),
+                'estado': estado,
+                'titulo_beneficio': titulo_beneficio,
+                'cantidad': cantidad,
+                'movimiento_tipo': movimiento_tipo,
+                'monto_transaccion': monto_transaccion,
+            }))
+
+        for visita in visitas.order_by('-fecha')[:self.limite]:
+            agregar_evento(
+                tipo=visita.tipo,
+                objeto=visita,
+                usuario=visita.usuario,
+                estado='valida' if visita.es_valida else 'anulada',
+                sucursal_nombre=visita.sucursal.nombre if visita.sucursal_id else None,
+                monto_transaccion=(
+                    str(visita.monto_transaccion)
+                    if visita.monto_transaccion is not None else None
+                ),
+            )
+
+        ahora = timezone.now()
+        for canje in canjes.order_by('-fecha')[:self.limite]:
+            if canje.anulado:
+                estado = 'anulado'
+            elif canje.token_validacion and canje.expira_en:
+                estado = 'pendiente' if canje.expira_en > ahora else 'expirado'
+            else:
+                estado = 'canjeado'
+            agregar_evento(
+                tipo='canje',
+                objeto=canje,
+                usuario=canje.cupon.usuario,
+                estado=estado,
+                sucursal_nombre=canje.sucursal.nombre if canje.sucursal_id else None,
+                titulo_beneficio=(
+                    canje.cupon.titulo_beneficio
+                    or canje.cupon.recompensa.titulo
+                ),
+            )
+
+        for movimiento in movimientos.order_by('-fecha')[:self.limite]:
+            agregar_evento(
+                tipo='puntos',
+                objeto=movimiento,
+                usuario=movimiento.usuario,
+                estado=movimiento.tipo,
+                sucursal_nombre=None,
+                cantidad=movimiento.cantidad,
+                movimiento_tipo=movimiento.tipo,
+            )
+
+        eventos.sort(key=lambda evento: evento[0], reverse=True)
+        return Response({
+            'count': total,
+            'results': [evento for _, evento in eventos[:self.limite]],
+        })
 
 
 class ClientesNegocioAPIView(APIView):

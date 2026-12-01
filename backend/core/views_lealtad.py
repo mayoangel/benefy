@@ -421,7 +421,7 @@ class MetricasAPIView(APIView):
         desde = request.query_params.get('desde')
         hasta = request.query_params.get('hasta')
         try:
-            desde = date.fromisoformat(desde) if desde else hoy - timedelta(days=30)
+            desde = date.fromisoformat(desde) if desde else hoy - timedelta(days=29)
             hasta = date.fromisoformat(hasta) if hasta else hoy
         except ValueError:
             return Response(
