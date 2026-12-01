@@ -1,0 +1,81 @@
+# Producción en el VPS Hostinger. Traefik corre en network_mode host y alcanza
+# las IPs bridge de estos contenedores; no se publican puertos en el host.
+# Procedimiento completo: docs/despliegue-vps.md.
+name: benefy-prod
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    env_file:
+      - ./backend/.env.production
+    environment:
+      # environment tiene precedencia sobre env_file.
+      ENVIRONMENT: production
+      BENEFY_LOAD_DOTENV: "0"
+      WEB_CONCURRENCY: "3"
+    restart: unless-stopped
+    mem_limit: 1g
+    # Sin ports, sin volúmenes de código y sin network_mode host. El
+    # healthcheck se hereda de backend/Dockerfile.prod.
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.benefy-api.rule: "Host(`api.benefy.tech`)"
+      traefik.http.routers.benefy-api.entrypoints: "websecure"
+      traefik.http.routers.benefy-api.tls: "true"
+      traefik.http.routers.benefy-api.tls.certresolver: "letsencrypt"
+      traefik.http.services.benefy-api.loadbalancer.server.port: "8000"
+
+  benef-ai:
+    build:
+      context: ./benef-ai
+      dockerfile: Dockerfile.prod
+    env_file:
+      - ./benef-ai/.env.production
+    environment:
+      ENVIRONMENT: production
+      BENEFY_LOAD_DOTENV: "0"
+      WEB_CONCURRENCY: "1"
+    restart: unless-stopped
+    mem_limit: 768m
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.benefy-ai.rule: "Host(`ai.benefy.tech`)"
+      traefik.http.routers.benefy-ai.entrypoints: "websecure"
+      traefik.http.routers.benefy-ai.tls: "true"
+      traefik.http.routers.benefy-ai.tls.certresolver: "letsencrypt"
+      traefik.http.services.benefy-ai.loadbalancer.server.port: "5000"
+
+  # PostgreSQL desechable para pruebas aisladas. Jamás conecta a Supabase.
+  # Las pruebas de Django corren contra este servicio; no tiene volumen.
+  postgres-test:
+    profiles: [test]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: benefy_test
+      POSTGRES_USER: benefy_test
+      POSTGRES_PASSWORD: benefy_test
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U benefy_test -d benefy_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    # Sin ports, sin labels y sin volumen persistente.
+
+  # Respaldo previo a migraciones. Fuerza 5432 (session pooler), requerido por
+  # pg_dump; DB_HOST debe ser el pooler IPv4 de Supabase.
+  backup:
+    profiles: [tools]
+    image: postgres:17-alpine
+    env_file:
+      - ./backend/.env.production
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        export PGHOST="$$DB_HOST" PGPORT="5432" PGDATABASE="$$DB_NAME" \
+          PGUSER="$$DB_USER" PGPASSWORD="$$DB_PASSWORD" PGSSLMODE="$$DB_SSLMODE"
+        exec pg_dump -Fc --no-owner --no-privileges \
+          -f "/backups/benefy-$$(date -u +%Y%m%dT%H%M%SZ).dump"
+    volumes:
+      - ./backups:/backups
