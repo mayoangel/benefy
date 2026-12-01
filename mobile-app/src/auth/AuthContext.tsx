@@ -16,6 +16,10 @@ import {
 } from '../lib/api';
 import { cargarPerfil } from '../lib/profile';
 import { queryKeys } from '../lib/queryKeys';
+import {
+  clearPushDeviceToken,
+  unregisterPushDevice,
+} from '../lib/pushNotifications';
 
 interface AuthContextType {
   session: Session | null;
@@ -97,10 +101,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
 
   const signOut = useCallback(async () => {
+    if (session?.access_token) {
+      await unregisterPushDevice(session.access_token);
+    }
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
     queryClient.clear();
-  }, [queryClient]);
+  }, [queryClient, session]);
 
   const deleteAccount = useCallback(async (confirmacion: string) => {
     if (!session?.access_token) {
@@ -108,6 +115,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const resultado = await eliminarCuentaApi(confirmacion, session.access_token);
     queryClient.clear();
+    try {
+      await clearPushDeviceToken();
+    } catch (error) {
+      console.warn('No se pudo limpiar el token push local tras eliminar la cuenta.', error);
+    }
     try {
       await supabase.auth.signOut();
     } catch {
