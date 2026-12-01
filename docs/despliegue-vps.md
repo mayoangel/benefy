@@ -131,10 +131,10 @@ Evita `git pull` sin revisar: fija siempre el SHA que hayas validado.
 
 ## 5. Variables de entorno
 
-Los secretos viven únicamente en el VPS, en archivos con permisos `600`, fuera
-de Git y fuera de las imágenes. `.gitignore` y los `.dockerignore` excluyen
-`.env` y `.env.*`; `compose.prod.yaml` los inyecta en tiempo de ejecución con
-`env_file`.
+Los secretos de producción viven únicamente en el VPS, en archivos con permisos
+`600`, fuera de Git y fuera de las imágenes. `.gitignore` y los `.dockerignore`
+excluyen `.env` y `.env.*`; `compose.prod.yaml` los inyecta en tiempo de
+ejecución con `env_file`.
 
 Crea los dos archivos a partir de las plantillas del repo y de los valores
 reales del `.env` local. No transferas el `.env` completo: prepara un archivo
@@ -387,8 +387,8 @@ docker inspect --format '{{.Name}} {{.State.Health.Status}}' \
 
 El healthcheck interno de Django consulta
 `http://127.0.0.1:8000/health/live/`; el de Benef AI,
-`http://127.0.0.1:5000/health/live`. Por eso `ALLOWED_HOSTS` incluye
-`localhost,127.0.0.1`.
+`http://127.0.0.1:5000/health/live`. Por eso el backend incluye
+`localhost,127.0.0.1` en `ALLOWED_HOSTS`.
 
 Traefik descubre los contenedores por labels y emite los certificados ACME en
 la primera petición TLS. Revisa sus logs y prueba los dominios:
@@ -676,12 +676,14 @@ EXPO_PUBLIC_PRIVACY_URL=<opcional>
 
 `EXPO_PUBLIC_API_URL` termina en `/api`; el cliente añade `/v1`. Nunca pongas
 secretos en variables `VITE_*` ni `EXPO_PUBLIC_*`: se incluyen en el bundle
-público. La service role key y el token interno solo existen en el backend.
+público. La service role key solo existe en el backend, y el token interno solo
+en backend y Benef AI.
 
 ## 14. Seguridad y riesgos conocidos
 
-- Secretos solo en el VPS, con permisos `600`, fuera de Git y de las imágenes.
-  No los imprimas ni los pases por argumentos de línea de comandos.
+- Los secretos de producción solo viven en el VPS, con permisos `600`, fuera de
+  Git y de las imágenes. No los imprimas ni los dejes en el historial de la
+  shell.
 - Las apps no publican puertos; solo Traefik escucha en 80/443. Los puertos
   8000/5000 no deben ser alcanzables desde fuera.
 - `ADMIN_ENABLED=False` en producción. Si se habilita, debe protegerse antes con
