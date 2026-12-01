@@ -266,11 +266,23 @@ export default function PortalLayout() {
           >
             <PortalIcon name="menu" />
           </button>
-          <div className="portal-topbar-identity">
-            {logoNegocio && <img className="portal-topbar-logo" src={logoNegocio} alt="" />}
-            <div>
-              <strong>{esAdmin ? 'Panel de plataforma' : membresia?.negocio.nombre}</strong>
-              <span>{profile?.correo}</span>
+          <div className="portal-header-copy">
+            <nav className="portal-breadcrumbs" aria-label="Migas de pan">
+              <Link to="/">Benefy</Link>
+              <span aria-hidden="true">/</span>
+              <Link to={base}>{id ? 'Portal Negocio' : 'Plataforma'}</Link>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page">{pageBreadcrumb}</span>
+            </nav>
+            <div className="portal-topbar-identity">
+              {logoNegocio && <img className="portal-topbar-logo" src={logoNegocio} alt="" />}
+              {id && !relativePath ? (
+                <h1 className="portal-topbar-title">{membresia?.negocio.nombre}</h1>
+              ) : (
+                <p className="portal-topbar-title">
+                  {id ? membresia?.negocio.nombre : 'Panel de plataforma'}
+                </p>
+              )}
             </div>
           </div>
           {!esAdmin && id && sucursales.length > 1 ? (

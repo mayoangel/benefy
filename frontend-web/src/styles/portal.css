@@ -53,13 +53,15 @@ body { background: var(--portal-bg); }
 .portal-sidebar-footer a:hover, .portal-sidebar-footer button:hover { color: var(--portal-mint); }
 .portal-main { flex: 1; min-width: 0; margin-left: var(--portal-rail); }
 .portal-topbar { min-height: 80px; background: var(--portal-panel); border-bottom: 1px solid var(--portal-line); display: flex; align-items: center; gap: 14px; padding: 16px 36px; }
-.portal-topbar > div { min-width: 0; overflow-wrap: anywhere; }
-.portal-topbar-identity { display: flex; align-items: center; gap: 10px; }
-.portal-topbar-identity > div { min-width: 0; }
+.portal-header-copy { min-width: 220px; flex: 1 1 280px; }
+.portal-breadcrumbs { display: flex; align-items: center; gap: 9px; min-width: 0; color: #81919b; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.portal-breadcrumbs a { color: var(--portal-muted); text-decoration: none; }
+.portal-breadcrumbs a:first-child { color: var(--portal-green); font-weight: 600; }
+.portal-breadcrumbs a:hover { color: var(--portal-green); text-decoration: underline; }
+.portal-breadcrumbs [aria-current="page"] { overflow: hidden; color: #72838d; text-overflow: ellipsis; }
+.portal-topbar-identity { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
 .portal-topbar-logo { flex: none; width: 36px; height: 36px; object-fit: contain; border-radius: 8px; }
-.portal-topbar strong, .portal-topbar-identity span { display: block; }
-.portal-topbar strong { font-size: 14px; }
-.portal-topbar-identity span { color: var(--portal-muted); font-size: 12px; margin-top: 2px; }
+.portal-topbar-title { min-width: 0; margin: 0; color: var(--portal-navy); font-family: var(--heading); font-size: clamp(22px, 2vw, 28px); font-weight: 700; letter-spacing: -.035em; line-height: 1.2; overflow-wrap: anywhere; }
 .portal-role { margin-left: auto; background: #e9f5ef; color: #005c40; border-radius: 6px; padding: 5px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .portal-plan-tag, .portal-plan-badge { flex-shrink: 0; background: #f1f5f7; color: var(--portal-navy); border: 1px solid var(--portal-line); border-radius: 6px; padding: 5px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .portal-plan-tag.is-premium, .portal-plan-badge.is-premium { background: #fff4dc; border-color: #e8cc98; color: #805300; }

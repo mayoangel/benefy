@@ -261,8 +261,9 @@ export const api = {
   getBusiness: (id: number) => request<NegocioResumen>(`/negocio/detalle/${id}/`),
   getBusinessDetail: (id: number) =>
     request<NegocioDetalle>(`/negocio/detalle/${id}/`),
-  updateBusiness: (id: number, data: Record<string, unknown>) =>
-    request<NegocioDetalle>(`/negocio/actualizar/${id}/`, jsonRequest('PATCH', data)),
+  updateBusiness: (id: number, data: Record<string, unknown> | FormData) =>
+    request<NegocioDetalle>(`/negocio/actualizar/${id}/`,
+      esFormData(data) ? { method: 'PATCH', body: data } : jsonRequest('PATCH', data)),
   async uploadBusinessImage(id: number, tipo: 'logo' | 'banner', file: File) {
     const upload = await request<{
       bucket: string;
