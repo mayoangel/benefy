@@ -5,9 +5,10 @@ significado de las variables y el modelo de operación general, consulta
 [operaciones.md](./operaciones.md). Este documento no sustituye ese contrato:
 describe el procedimiento concreto para este servidor.
 
-Los comandos asumen una sesión **root** a través del alias SSH `benefy-vps`.
-Los valores entre `<...>` son placeholders; nunca escribas secretos reales en
-este archivo ni en el repositorio.
+Los comandos asumen una sesión **root** a través del alias SSH `benefy-vps`,
+salvo los marcados como locales (por ejemplo, el smoke y los checks desde
+Windows). Los valores entre `<...>` son placeholders; nunca escribas secretos
+reales en este archivo ni en el repositorio.
 
 ## 1. Arquitectura y datos del entorno
 
@@ -583,10 +584,21 @@ Esperado: `auth 200` (GoTrue) y `storage 200` con los buckets `avatars` y
 
 ### Smoke
 
+El smoke está pensado para ejecutarse desde la estación local, no en el VPS:
+en Windows usa `python` (del `.venv` o del sistema) y ejecútalo desde la raíz
+del repositorio. Si lo ejecutas en el VPS, usa `python3` y la ruta
+`/docker/benefy/tools/smoke_deploy.py`, con las variables `SMOKE_*` definidas
+sin imprimir secretos.
+
 Primero, solo health checks:
 
 ```bash
+# Local, desde la raíz del repositorio
 python tools/smoke_deploy.py --base-url https://api.benefy.tech --health-only
+
+# En el VPS
+python3 /docker/benefy/tools/smoke_deploy.py \
+  --base-url https://api.benefy.tech --health-only
 ```
 
 Después, el smoke completo con la cuenta demo `business@benefy.com`. Exporta
@@ -596,7 +608,11 @@ lee las variables `SMOKE_*` y, por defecto, **no registra visitas**. No uses
 `--registrar-visita` sin autorización:
 
 ```bash
+# Local, desde la raíz del repositorio
 python tools/smoke_deploy.py
+
+# En el VPS
+python3 /docker/benefy/tools/smoke_deploy.py
 ```
 
 ### Comunicación Django → Benef AI
