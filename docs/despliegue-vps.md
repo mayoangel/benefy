@@ -395,9 +395,13 @@ la primera petición TLS. Revisa sus logs y prueba los dominios:
 
 ```bash
 docker logs --tail 50 traefik-traefik-1
-curl -sSI https://api.benefy.tech/health/live/
-curl -sSI https://ai.benefy.tech/health/live
+curl -fsS https://api.benefy.tech/health/live/
+curl -fsS https://ai.benefy.tech/health/live
 ```
+
+Las rutas `/health/*` de Benef AI (FastAPI) solo aceptan `GET`: un `HEAD`
+devuelve `405`. Por eso estos checks usan `GET` (`curl -fsS`) y no
+`curl -I` ni `curl -sSI`.
 
 Interpretación rápida:
 
@@ -411,11 +415,15 @@ Interpretación rápida:
 
 ## 9. Verificación posterior
 
+Al conducir estos comandos por SSH no interactivo, añade `-T` a
+`docker compose run`/`exec` y redirige stdin (`< /dev/null` o un heredoc) para
+que no consuman el stdin del script remoto.
+
 ### Check de despliegue
 
 ```bash
-docker compose -f compose.prod.yaml run --rm --label traefik.enable=false --entrypoint python \
-  backend manage.py check --deploy
+docker compose -f compose.prod.yaml run --rm -T --label traefik.enable=false --entrypoint python \
+  backend manage.py check --deploy < /dev/null
 ```
 
 Las advertencias `W005` (HSTS sin `includeSubDomains`) y `W021` (HSTS sin
@@ -437,11 +445,12 @@ done
 Backend:
 
 ```bash
-docker compose -f compose.prod.yaml run --rm \
+docker compose -f compose.prod.yaml run --rm -T \
   --label traefik.enable=false \
   --entrypoint python \
   -e ENVIRONMENT=development \
   -e DEBUG=True \
+  -e SECURE_SSL_REDIRECT=False \
   -e BENEFY_LOAD_DOTENV=0 \
   -e SECRET_KEY=ci-secret-key-solo-para-pruebas-1234567890 \
   -e ALLOWED_HOSTS=localhost,127.0.0.1 \
@@ -457,13 +466,18 @@ docker compose -f compose.prod.yaml run --rm \
   -e BENEF_AI_URL= \
   -e BENEF_AI_SERVICE_TOKEN= \
   -e STRIPE_ENABLED=false \
-  backend manage.py test core.tests --noinput
+  backend manage.py test core.tests --noinput < /dev/null
 ```
+
+`env_file` de producción define `SECURE_SSL_REDIRECT=True`; se desactiva
+explícitamente para que el cliente de pruebas no reciba redirecciones `301`.
+Las variables de Supabase, Stripe y Benef AI se vacían para que la suite no
+salga del PostgreSQL desechable.
 
 Benef AI:
 
 ```bash
-docker compose -f compose.prod.yaml run --rm \
+docker compose -f compose.prod.yaml run --rm -T \
   --label traefik.enable=false \
   --entrypoint python \
   -e ENVIRONMENT=development \
@@ -471,7 +485,7 @@ docker compose -f compose.prod.yaml run --rm \
   -e BENEF_AI_SERVICE_TOKEN=token-de-pruebas-de-32-caracteres-xxxx \
   -e BACKEND_API_URL= \
   -e GEMINI_API_KEY= \
-  benef-ai -m unittest discover -s tests -v
+  benef-ai -m unittest discover -s tests -v < /dev/null
 ```
 
 Limpia **solo** el contenedor desechable:
@@ -512,6 +526,61 @@ curl --connect-timeout 3 -sS http://ai.benefy.tech:5000/health/live
 Ambos deben fallar. En el VPS, `ss -lntp | grep -E ':(8000|5000)\b'` no debe
 mostrar nada.
 
+### Checks de seguridad y conectividad
+
+Estáticos de WhiteNoise y Admin deshabilitado:
+
+```bash
+curl -fsS -o /dev/null -w '%{http_code}\n' \
+  https://api.benefy.tech/static/admin/css/base.css
+curl -sS -o /dev/null -w '%{http_code}\n' https://api.benefy.tech/admin/
+```
+
+Esperado: `200` y `404`. Si el primer archivo no existe en tu versión, prueba
+`/static/rest_framework/css/bootstrap.min.css`.
+
+CORS: el origen permitido recibe `Access-Control-Allow-Origin`; uno ajeno no:
+
+```bash
+curl -sS -o /dev/null -D - -X OPTIONS \
+  -H 'Origin: https://benefy.tech' -H 'Access-Control-Request-Method: GET' \
+  https://api.benefy.tech/api/v1/autenticacion/perfil/ \
+  | grep -i '^access-control-allow-origin:'
+curl -sS -o /dev/null -D - -X OPTIONS \
+  -H 'Origin: https://evil.example' -H 'Access-Control-Request-Method: GET' \
+  https://api.benefy.tech/api/v1/autenticacion/perfil/ \
+  | grep -i '^access-control-allow-origin:' || echo 'sin ACAO (correcto)'
+```
+
+Un Bearer inválido debe devolver `401`; esto confirma que Django valida el
+token contra Supabase Auth:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H 'Authorization: Bearer token-invalido' \
+  https://api.benefy.tech/api/v1/autenticacion/perfil/
+```
+
+Conectividad a Supabase Auth y Storage desde el contenedor (solo lectura; las
+claves se leen de `os.environ`, nunca se pasan por CLI):
+
+```bash
+docker compose -f compose.prod.yaml exec -T backend python - <<'PY'
+import os
+import requests
+base = os.environ["SUPABASE_URL"].rstrip("/")
+key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_SECRET_KEY", "")
+headers = {"apikey": key, "Authorization": f"Bearer {key}"}
+auth = requests.get(base + "/auth/v1/health", headers=headers, timeout=15)
+storage = requests.get(base + "/storage/v1/bucket", headers=headers, timeout=15)
+print("auth", auth.status_code)
+print("storage", storage.status_code, [b["name"] for b in storage.json()])
+PY
+```
+
+Esperado: `auth 200` (GoTrue) y `storage 200` con los buckets `avatars` y
+`business-assets`. No ejecutes escrituras ni seeds en producción.
+
 ### Smoke
 
 Primero, solo health checks:
@@ -531,6 +600,42 @@ python tools/smoke_deploy.py
 ```
 
 ### Comunicación Django → Benef AI
+
+Antes de consumir Gemini, comprueba el circuito interno HMAC Django↔Benef AI
+desde el propio backend. La firma es `HMAC-SHA256` del token compartido sobre
+`f"{timestamp}.".encode() + body`; el token se lee de `os.environ` y nunca se
+imprime:
+
+```bash
+docker compose -f compose.prod.yaml exec -T backend python - <<'PY'
+import hashlib, hmac, json, os, time
+import requests
+
+base = os.environ["BENEF_AI_URL"].rstrip("/")
+token = os.environ["BENEF_AI_SERVICE_TOKEN"]
+body = json.dumps({"negocio_id": 1, "message": "prueba", "history": []}).encode()
+ts = str(int(time.time()))
+sig = hmac.new(token.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+headers = {
+    "Authorization": "Bearer token-invalido",
+    "Content-Type": "application/json",
+    "X-Benef-Timestamp": ts,
+    "X-Benef-Signature": sig,
+}
+signed = requests.post(base + "/chat", data=body, headers=headers, timeout=60)
+unsigned = requests.post(
+    base + "/chat", data=body, timeout=30,
+    headers={"Authorization": "Bearer token-invalido", "Content-Type": "application/json"},
+)
+print("con firma", signed.status_code, signed.json().get("detail"))
+print("sin firma", unsigned.status_code, unsigned.json().get("detail"))
+PY
+```
+
+Esperado: con firma, `401` con el detalle propagado por Django (el token
+inválido se valida contra Supabase Auth); sin firma, `401` con
+`Solicitud interna no autorizada.` de Benef AI. Así se comprueba HMAC,
+AI→Django por HTTPS y Django→Supabase sin consumir Gemini ni escribir datos.
 
 Con un access token de la cuenta demo, haz **una sola** llamada de chat. Consume
 cuota de Gemini y el throttle `20/hour`:
