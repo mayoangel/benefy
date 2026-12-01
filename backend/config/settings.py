@@ -267,8 +267,10 @@ SUPABASE_SERVICE_ROLE_KEY = os.getenv('SUPABASE_SERVICE_ROLE_KEY', '').strip()
 SUPABASE_STORAGE_BUCKET_AVATARS = os.getenv(
     'SUPABASE_STORAGE_BUCKET_AVATARS', 'avatars',
 ).strip() or 'avatars'
-SUPABASE_STORAGE_BUCKET_NEGOCIOS = os.getenv(
-    'SUPABASE_STORAGE_BUCKET_NEGOCIOS', 'business-assets',
+SUPABASE_STORAGE_BUCKET_NEGOCIOS = (
+    os.getenv('SUPABASE_STORAGE_BUCKET_NEGOCIOS')
+    or os.getenv('SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS')
+    or 'business-assets'
 ).strip() or 'business-assets'
 # Alias histórico usado por la subida firmada y la limpieza de Storage.
 SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS = SUPABASE_STORAGE_BUCKET_NEGOCIOS
