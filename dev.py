@@ -15,6 +15,7 @@ CONFIG = ROOT / '.env'
 CONFIG_KEYS = ('SECRET_KEY', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD',
                'DB_SSLMODE', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY',
                'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_STORAGE_BUCKET_AVATARS',
+               'SUPABASE_STORAGE_BUCKET_NEGOCIOS',
                'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS',
                'SUPABASE_STORAGE_MAX_BYTES', 'SUPABASE_STORAGE_ALLOWED_TYPES',
                'THROTTLE_NEGOCIO_IMAGEN_SUBIDA',
@@ -121,6 +122,10 @@ def compose_environment(local=False):
     for key in CONFIG_KEYS:
         result.pop(key, None)
     result.update({key: value for key, value in values.items() if key in CONFIG_KEYS})
+    if not result.get('SUPABASE_STORAGE_BUCKET_NEGOCIOS'):
+        legacy_bucket = result.get('SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS')
+        if legacy_bucket:
+            result['SUPABASE_STORAGE_BUCKET_NEGOCIOS'] = legacy_bucket
     result.setdefault('LOCAL_DB_PASSWORD', hashlib.sha256((values['SECRET_KEY'] + ':benefy-local').encode()).hexdigest())
     if local:
         result.update(BENEFY_DB_MODE='local', DB_HOST='postgres', DB_PORT='5432',

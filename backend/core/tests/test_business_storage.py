@@ -18,7 +18,7 @@ STORAGE_SETTINGS = {
     'SUPABASE_URL': 'https://project.supabase.co',
     'SUPABASE_SERVICE_ROLE_KEY': 'service-role-test',
     'SUPABASE_STORAGE_BUCKET_AVATARS': 'avatars',
-    'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS': 'business-assets',
+    'SUPABASE_STORAGE_BUCKET_NEGOCIOS': 'business-assets',
     'SUPABASE_STORAGE_MAX_BYTES': 5000,
     'SUPABASE_STORAGE_ALLOWED_TYPES': (
         'image/jpeg', 'image/png', 'image/webp',

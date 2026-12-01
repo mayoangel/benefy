@@ -342,11 +342,7 @@ def _validar_bytes_imagen(url, error_cls, content_type_esperado=None):
 
 def _ruta_imagen_negocio(url, negocio_id=None, tipo=None):
     try:
-        bucket = getattr(
-            settings,
-            'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS',
-            settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS,
-        )
+        bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
         base = (
             f'{settings.SUPABASE_URL}/storage/v1/object/public/'
             f'{quote(bucket, safe="")}/'
@@ -399,7 +395,7 @@ def crear_subida_firmada_negocio(negocio_id, tipo, content_type, size_bytes):
     if size_bytes <= 0 or size_bytes > settings.SUPABASE_STORAGE_MAX_BYTES:
         raise ImagenNegocioInvalida('La imagen excede el tamaño máximo permitido.')
 
-    bucket = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+    bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
     ruta = (
         f'businesses/{negocio_id}/{tipo}/'
         f'{uuid.uuid4().hex}.{_EXTENSIONES_IMAGEN[content_type]}'
@@ -622,11 +618,7 @@ def eliminar_imagen_negocio(ruta_o_url, negocio_id=None):
             raise ImagenNegocioInvalida(
                 'La URL no corresponde a una imagen administrada por Benefy.',
             )
-        bucket = (
-            settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
-            if ruta_firmada is not None
-            else settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
-        )
+        bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
     else:
         ruta = ruta_o_url
         url_publica = (
@@ -773,7 +765,7 @@ def limpiar_archivos_huerfanos(antiguedad=timedelta(hours=24), dry_run=False):
             return
         resultado['eliminados'] += 1
 
-    bucket_negocios = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+    bucket_negocios = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
     for negocio_obj in _listar_objetos(bucket_negocios, 'businesses'):
         negocio_nombre = _nombre_relativo(negocio_obj, 'businesses')
         if not negocio_nombre or not negocio_nombre.isdigit():
