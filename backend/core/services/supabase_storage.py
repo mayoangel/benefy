@@ -1,21 +1,11 @@
 """Operaciones de imágenes de perfil y negocio en Supabase Storage."""
 
 import json
-<<<<<<< HEAD
 import re
-=======
-import uuid
-import warnings
-from datetime import timedelta, timezone as datetime_timezone
->>>>>>> origin/dev
 from http.client import HTTPException
 from io import BytesIO
 from urllib.error import HTTPError, URLError
-<<<<<<< HEAD
 from urllib.parse import quote, unquote, urlsplit
-=======
-from urllib.parse import parse_qs, quote, unquote, urlsplit
->>>>>>> origin/dev
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
@@ -48,13 +38,7 @@ class SupabaseStorageNoConfigurado(ErrorSupabaseStorage):
 
 
 class ImagenNegocioInvalida(Exception):
-<<<<<<< HEAD
     pass
-=======
-    def __init__(self, detalle='La imagen del negocio no es válida.'):
-        super().__init__(detalle)
-        self.detalle = detalle
->>>>>>> origin/dev
 
 
 def _storage_configurado():
