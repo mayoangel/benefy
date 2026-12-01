@@ -1,5 +1,7 @@
 """Métricas básicas del panel del negocio."""
 
+from datetime import timedelta
+
 from django.db.models import Count, Sum
 
 from core import models
@@ -7,9 +9,7 @@ from core.utils.tiempo import rango_utc_negocio
 
 
 def _resumen_periodo(negocio, visitas_base, canjes_base, desde, hasta, incluir_totales):
-    zona = zona_del_negocio(negocio)
-    inicio = datetime.combine(desde, time.min, tzinfo=zona)
-    fin = datetime.combine(hasta + timedelta(days=1), time.min, tzinfo=zona)
+    inicio, fin = rango_utc_negocio(negocio, desde, hasta)
     visitas = visitas_base.filter(fecha_negocio__range=(desde, hasta))
     clientes_previos = visitas_base.filter(
         fecha_negocio__lt=desde,
@@ -95,9 +95,7 @@ def metricas_negocio(negocio, desde, hasta, sucursales=None, incluir_totales=Tru
         anterior_desde, anterior_hasta, incluir_totales,
     )
 
-    zona = zona_del_negocio(negocio)
-    inicio = datetime.combine(desde, time.min, tzinfo=zona)
-    fin = datetime.combine(hasta + timedelta(days=1), time.min, tzinfo=zona)
+    inicio, fin = rango_utc_negocio(negocio, desde, hasta)
     visitas = visitas_base.filter(fecha_negocio__range=(desde, hasta))
     canjes = canjes_base.filter(fecha__gte=inicio, fecha__lt=fin)
     top = canjes.values('cupon__titulo_beneficio').annotate(

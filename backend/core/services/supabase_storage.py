@@ -2,10 +2,13 @@
 
 import json
 import re
+import uuid
+import warnings
+from datetime import timedelta, timezone as datetime_timezone
 from http.client import HTTPException
 from io import BytesIO
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
@@ -38,7 +41,9 @@ class SupabaseStorageNoConfigurado(ErrorSupabaseStorage):
 
 
 class ImagenNegocioInvalida(Exception):
-    pass
+    def __init__(self, detalle='La imagen del negocio no es válida.'):
+        super().__init__(detalle)
+        self.detalle = detalle
 
 
 def _storage_configurado():
@@ -337,7 +342,11 @@ def _validar_bytes_imagen(url, error_cls, content_type_esperado=None):
 
 def _ruta_imagen_negocio(url, negocio_id=None, tipo=None):
     try:
-        bucket = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+        bucket = getattr(
+            settings,
+            'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS',
+            settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS,
+        )
         base = (
             f'{settings.SUPABASE_URL}/storage/v1/object/public/'
             f'{quote(bucket, safe="")}/'
@@ -545,6 +554,9 @@ def ruta_imagen_negocio(url, negocio_id):
     """Devuelve solo rutas de imágenes Benefy válidas del negocio indicado."""
     if not url:
         return None
+    ruta_firmada = _ruta_imagen_negocio(url, negocio_id)
+    if ruta_firmada is not None:
+        return ruta_firmada[0]
     bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
     base = urlsplit(
         f'{settings.SUPABASE_URL}/storage/v1/object/public/{quote(bucket, safe="")}/',
@@ -567,21 +579,249 @@ def ruta_imagen_negocio(url, negocio_id):
     return None
 
 
-def eliminar_imagen_negocio(ruta, negocio_id):
-    """Elimina un objeto generado por Benefy dentro de su carpeta de negocio."""
-    if ruta_imagen_negocio(
-        f'{settings.SUPABASE_URL}/storage/v1/object/public/'
-        f'{quote(settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS, safe="")}/'
-        f'{quote(ruta, safe="/")}',
-        negocio_id,
-    ) != ruta:
-        raise ErrorSupabaseStorage(
-            'La ruta de la imagen no pertenece al negocio indicado.',
+def _ruta_imagen_negocio_legacy(url):
+    """Reconoce rutas de negocio generadas por la carga multipart anterior."""
+    try:
+        bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+        base = (
+            f'{settings.SUPABASE_URL}/storage/v1/object/public/'
+            f'{quote(bucket, safe="")}/'
         )
-    bucket = quote(settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS, safe='')
+        base_parsed = urlsplit(base)
+        parsed = urlsplit(url)
+    except (TypeError, ValueError):
+        return None
+    if (
+        parsed.scheme != 'https'
+        or parsed.netloc != base_parsed.netloc
+        or parsed.query
+        or parsed.fragment
+        or not parsed.path.startswith(base_parsed.path)
+    ):
+        return None
+    ruta = unquote(parsed.path[len(base_parsed.path):])
+    coincidencia = re.fullmatch(
+        r'(?P<negocio_id>\d+)/(?:logo|banner)-[0-9a-f]{32}\.(?:jpg|png|webp)',
+        ruta,
+    )
+    if coincidencia is None:
+        return None
+    if ruta_imagen_negocio(url, int(coincidencia.group('negocio_id'))) != ruta:
+        return None
+    return ruta
+
+
+def eliminar_imagen_negocio(ruta_o_url, negocio_id=None):
+    """Elimina solo una imagen canónica del bucket y negocio correspondientes."""
+    if negocio_id is None:
+        ruta_firmada = _ruta_imagen_negocio(ruta_o_url)
+        ruta = ruta_firmada[0] if ruta_firmada is not None else (
+            _ruta_imagen_negocio_legacy(ruta_o_url)
+        )
+        if ruta is None:
+            raise ImagenNegocioInvalida(
+                'La URL no corresponde a una imagen administrada por Benefy.',
+            )
+        bucket = (
+            settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+            if ruta_firmada is not None
+            else settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+        )
+    else:
+        ruta = ruta_o_url
+        url_publica = (
+            f'{settings.SUPABASE_URL}/storage/v1/object/public/'
+            f'{quote(settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS, safe="")}/'
+            f'{quote(ruta, safe="/")}'
+        )
+        if ruta_imagen_negocio(url_publica, negocio_id) != ruta:
+            raise ImagenNegocioInvalida(
+                'La ruta de la imagen no pertenece al negocio indicado.',
+            )
+        bucket = settings.SUPABASE_STORAGE_BUCKET_NEGOCIOS
+
     _solicitud(
         'DELETE',
-        f'{settings.SUPABASE_URL}/storage/v1/object/{bucket}',
+        f'{settings.SUPABASE_URL}/storage/v1/object/{quote(bucket, safe="")}',
         {'prefixes': [ruta]},
         permitir_404=True,
     )
+    return True
+
+
+def _listar_objetos(bucket, prefix, timeout=10, page_size=100):
+    url = (
+        f'{settings.SUPABASE_URL}/storage/v1/object/list/'
+        f'{quote(bucket, safe="")}'
+    )
+    objetos = []
+    offset = 0
+    while True:
+        _, payload = _solicitud(
+            'POST',
+            url,
+            {'prefix': prefix, 'limit': page_size, 'offset': offset},
+            timeout=timeout,
+        )
+        if not isinstance(payload, list):
+            raise ErrorSupabaseStorage(
+                'Supabase Storage devolvió un listado inválido.',
+            )
+        objetos.extend(payload)
+        if len(payload) < page_size:
+            return objetos
+        offset += len(payload)
+
+
+def _nombre_relativo(objeto, prefix):
+    if not isinstance(objeto, dict):
+        return None
+    nombre = objeto.get('name')
+    if not isinstance(nombre, str) or not nombre:
+        return None
+    if nombre.startswith(f'{prefix}/'):
+        nombre = nombre[len(prefix) + 1:]
+    if '/' in nombre or nombre in ('.', '..'):
+        return None
+    return nombre
+
+
+def _fecha_creacion_objeto(objeto):
+    if not isinstance(objeto, dict):
+        return None
+    valor = objeto.get('created_at') or objeto.get('updated_at')
+    if not isinstance(valor, str):
+        return None
+    try:
+        fecha = parse_datetime(valor)
+    except ValueError:
+        return None
+    if fecha is not None and timezone.is_naive(fecha):
+        fecha = timezone.make_aware(fecha, datetime_timezone.utc)
+    return fecha
+
+
+def _url_publica(bucket, ruta):
+    return (
+        f'{settings.SUPABASE_URL}/storage/v1/object/public/'
+        f'{quote(bucket, safe="")}/{quote(ruta, safe="/")}'
+    )
+
+
+def limpiar_archivos_huerfanos(antiguedad=timedelta(hours=24), dry_run=False):
+    """Elimina imágenes antiguas de ambos buckets que no estén en la base."""
+    if not isinstance(antiguedad, timedelta) or antiguedad <= timedelta(0):
+        raise ValueError('La antigüedad debe ser un intervalo positivo.')
+
+    from core import models
+
+    ahora = timezone.now()
+    resultado = {
+        'revisados': 0,
+        'candidatos': 0,
+        'eliminados': 0,
+        'omitidos_recientes': 0,
+        'omitidos_sin_fecha': 0,
+        'rutas_candidatas': [],
+        'errores': [],
+    }
+
+    rutas_referenciadas = set()
+    for logo, banner in models.Negocio.objects.values_list('logo_url', 'banner_url'):
+        for url in (logo, banner):
+            if not url:
+                continue
+            ruta = _ruta_imagen_negocio(url)
+            if ruta is not None:
+                rutas_referenciadas.add(ruta[0])
+
+    usuarios = list(
+        models.Usuario.objects.exclude(supabase_uid__isnull=True)
+        .values_list('supabase_uid', 'foto_perfil'),
+    )
+    rutas_avatar_referenciadas = set()
+    for uid, foto in usuarios:
+        if not foto:
+            continue
+        try:
+            rutas_avatar_referenciadas.add(_ruta_avatar_objeto(foto, uid))
+        except FotoPerfilInvalida:
+            continue
+
+    def procesar(bucket, ruta, objeto, url, eliminar):
+        resultado['revisados'] += 1
+        if ruta in rutas_referenciadas or ruta in rutas_avatar_referenciadas:
+            return
+        fecha = _fecha_creacion_objeto(objeto)
+        if fecha is None:
+            resultado['omitidos_sin_fecha'] += 1
+            return
+        if ahora - fecha < antiguedad:
+            resultado['omitidos_recientes'] += 1
+            return
+        resultado['candidatos'] += 1
+        resultado['rutas_candidatas'].append(f'{bucket}/{ruta}')
+        if dry_run:
+            return
+        try:
+            eliminar(url)
+        except (ErrorSupabaseStorage, ImagenNegocioInvalida, FotoPerfilInvalida) as exc:
+            resultado['errores'].append({
+                'ruta': f'{bucket}/{ruta}',
+                'detalle': getattr(exc, 'detalle', str(exc)),
+            })
+            return
+        resultado['eliminados'] += 1
+
+    bucket_negocios = settings.SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS
+    for negocio_obj in _listar_objetos(bucket_negocios, 'businesses'):
+        negocio_nombre = _nombre_relativo(negocio_obj, 'businesses')
+        if not negocio_nombre or not negocio_nombre.isdigit():
+            continue
+        negocio_prefix = f'businesses/{negocio_nombre}'
+        for tipo_obj in _listar_objetos(bucket_negocios, negocio_prefix):
+            tipo = _nombre_relativo(tipo_obj, negocio_prefix)
+            if tipo not in ('logo', 'banner'):
+                continue
+            tipo_prefix = f'{negocio_prefix}/{tipo}'
+            for imagen_obj in _listar_objetos(bucket_negocios, tipo_prefix):
+                nombre = _nombre_relativo(imagen_obj, tipo_prefix)
+                if not nombre:
+                    continue
+                ruta = f'{tipo_prefix}/{nombre}'
+                url = _url_publica(bucket_negocios, ruta)
+                ruta_validada = _ruta_imagen_negocio(url)
+                if ruta_validada is None or ruta_validada[0] != ruta:
+                    continue
+                procesar(
+                    bucket_negocios,
+                    ruta,
+                    imagen_obj,
+                    url,
+                    eliminar_imagen_negocio,
+                )
+
+    bucket_avatares = settings.SUPABASE_STORAGE_BUCKET_AVATARS
+    for uid, _ in usuarios:
+        prefijo_uid = str(uid)
+        for imagen_obj in _listar_objetos(bucket_avatares, prefijo_uid):
+            nombre = _nombre_relativo(imagen_obj, prefijo_uid)
+            if not nombre:
+                continue
+            ruta = f'{prefijo_uid}/{nombre}'
+            url = _url_publica(bucket_avatares, ruta)
+            try:
+                ruta_validada = _ruta_avatar_objeto(url, uid)
+            except FotoPerfilInvalida:
+                continue
+            procesar(
+                bucket_avatares,
+                ruta_validada,
+                imagen_obj,
+                url,
+                lambda avatar_url, avatar_uid=uid: eliminar_avatar_objeto(
+                    avatar_url, avatar_uid,
+                ),
+            )
+
+    return resultado

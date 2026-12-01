@@ -10,8 +10,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core import models, permissions, serializers, throttling
-from core.access import ResourceAccessMixin, authorize_write
+from core.access import ResourceAccessMixin, authorize_write, programar_limpieza_avatar
 from core.services import cuentas, supabase_storage
+from core.services.lealtad import cupones
 
 logger = logging.getLogger(__name__)
 
@@ -181,10 +182,6 @@ class NegocioUpdateAPIView(ResourceAccessMixin, generics.UpdateAPIView):
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop('partial', False)
         negocio = self.get_object()
-        if 'logo_url' in request.data or 'banner_url' in request.data:
-            raise ValidationError(
-                'Envía archivos en los campos "logo" o "banner"; no se aceptan URLs de imágenes.',
-            )
         archivos = {
             campo: request.FILES[campo]
             for campo in ('logo', 'banner')
@@ -215,10 +212,6 @@ class NegocioUpdateAPIView(ResourceAccessMixin, generics.UpdateAPIView):
             except supabase_storage.ImagenNegocioInvalida as exc:
                 raise ValidationError({campo: str(exc)}) from None
 
-        anteriores = {
-            campo: getattr(negocio, f'{campo}_url')
-            for campo in archivos
-        }
         subidas = {}
         try:
             for campo, (contenido, tipo, extension) in imagenes.items():
@@ -234,22 +227,6 @@ class NegocioUpdateAPIView(ResourceAccessMixin, generics.UpdateAPIView):
         except (APIException, DatabaseError):
             self._limpiar_subidas(subidas, negocio.pk)
             raise
-
-        for campo, url_anterior in anteriores.items():
-            ruta_anterior = supabase_storage.ruta_imagen_negocio(
-                url_anterior, negocio.pk,
-            )
-            if ruta_anterior:
-                try:
-                    supabase_storage.eliminar_imagen_negocio(
-                        ruta_anterior, negocio.pk,
-                    )
-                except supabase_storage.ErrorSupabaseStorage as exc:
-                    logger.warning(
-                        'No se pudo retirar la imagen anterior del negocio %s: %s',
-                        negocio.pk,
-                        exc.detalle,
-                    )
 
         return Response(serializers.NegocioSerializerDetail(serializer.instance).data)
 

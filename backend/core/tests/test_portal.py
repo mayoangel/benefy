@@ -404,7 +404,7 @@ class AislamientoSucursalTests(TestCase):
         self.assertEqual(filtrado.data['count'], 2)
         self.assertEqual(
             {evento['sucursal_nombre'] for evento in filtrado.data['results']},
-            {'Centro'},
+            {self.branch1.nombre},
         )
         self.assertEqual(no_autorizado.status_code, 403)
 
