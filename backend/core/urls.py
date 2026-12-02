@@ -182,4 +182,6 @@ urlpatterns = [
     path("v1/notificacion/detalle/<int:pk>/", views.NotificacionDetailAPIView.as_view(), name="notificacion-detalle"),
     path("v1/notificacion/actualizar/<int:pk>/", views.NotificacionUpdateAPIView.as_view(), name="notificacion-actualizar"),
     path("v1/notificacion/eliminar/<int:pk>/", views.NotificacionDeleteAPIView.as_view(), name="notificacion-eliminar"),
+    path("v1/notificaciones/dispositivo/", views.NotificacionDispositivoAPIView.as_view(), name="notificacion-dispositivo"),
+    path("v1/mi/notificaciones/prueba/", views.NotificacionPruebaAPIView.as_view(), name="mi-notificacion-prueba"),
 ]

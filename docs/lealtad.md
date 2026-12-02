@@ -93,8 +93,9 @@ Los contratos de API están en [api.md](./api.md).
 - Una visita repetida el mismo día (`already_registered`) no genera otra notificación.
 - La adquisición de un cupón con puntos y la entrega de una recompensa meta generan una notificación `cupon`.
 - Los reintentos idempotentes y los cupones ya existentes no duplican la notificación.
-- Las notificaciones se crean después de confirmar la transacción de lealtad; un fallo al crearlas no revierte la visita ni el cupón.
-- No se generan notificaciones de alianzas, invitaciones, promociones, portal ni notificaciones push.
+- Las notificaciones se crean después de confirmar la transacción de lealtad; si el usuario tiene dispositivos registrados, el push se envía a Expo después del commit.
+- Un fallo al crear la notificación o al enviar el push no revierte la visita ni el cupón y no se propaga al cliente.
+- No se generan notificaciones de alianzas, invitaciones, promociones ni del portal.
 
 ## 8. Seguridad y consistencia
 

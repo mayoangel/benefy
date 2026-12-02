@@ -119,6 +119,7 @@ def _desactivar_membresias(usuario):
 def _limpiar_datos_personales(usuario):
     uid = usuario.supabase_uid
 
+    models.DispositivoPush.objects.filter(usuario=usuario).delete()
     models.Notificacion.objects.filter(usuario=usuario).delete()
     models.RegistroComercial.objects.filter(
         Q(usuario=usuario) | (Q(supabase_uid=uid) if uid else Q(pk__in=[])),

@@ -75,6 +75,32 @@ class CrearNotificacionTests(TestCase):
 
         self.assertFalse(models.Notificacion.objects.exists())
 
+    @patch('core.services.push.enviar_notificacion')
+    def test_programa_push_despues_del_commit(self, enviar_push):
+        with self.captureOnCommitCallbacks(execute=True):
+            notificacion = notificaciones.crear_notificacion(
+                self.usuario, 'visita', 'Título', 'Cuerpo',
+            )
+
+        self.assertIsNotNone(notificacion)
+        enviar_push.assert_called_once_with(notificacion)
+
+    @patch(
+        'core.services.push.enviar_notificacion',
+        side_effect=RuntimeError('fallo simulado de push'),
+    )
+    def test_un_fallo_push_no_afecta_la_notificacion(self, _):
+        with self.assertLogs('core.services.notificaciones', level='WARNING'):
+            with self.captureOnCommitCallbacks(execute=True):
+                notificacion = notificaciones.crear_notificacion(
+                    self.usuario, 'visita', 'Título', 'Cuerpo',
+                )
+
+        self.assertIsNotNone(notificacion)
+        self.assertTrue(models.Notificacion.objects.filter(
+            pk=notificacion.pk,
+        ).exists())
+
 
 class ProgramarNotificacionTests(TestCase):
     def setUp(self):

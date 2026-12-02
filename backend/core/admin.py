@@ -37,5 +37,6 @@ admin.site.register(
         models.PlanCambioAuditoria,
         models.Pago,
         models.Notificacion,
+        models.DispositivoPush,
     ]
 )

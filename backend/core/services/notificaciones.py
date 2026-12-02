@@ -1,8 +1,9 @@
-"""Notificaciones internas para eventos de lealtad del consumidor.
+"""Notificaciones internas y su entrega push para eventos de lealtad.
 
-La bandeja móvil consume estos registros mediante la API existente. Este módulo
-no envía push ni crea notificaciones para flujos de alianzas, invitaciones,
-promociones o del portal.
+La bandeja móvil consume estos registros mediante la API existente. Cuando el
+usuario tiene dispositivos registrados, el mismo aviso se envía a Expo Push
+Service después de confirmar la transacción. Un fallo de push nunca revierte la
+operación que originó el aviso ni se propaga al cliente.
 """
 
 import logging
@@ -10,6 +11,7 @@ import logging
 from django.db import transaction
 
 from core import models
+from core.services import push
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +41,22 @@ def crear_notificacion(usuario, tipo, titulo, cuerpo):
         if not titulo or not cuerpo:
             return None
 
-        return models.Notificacion.objects.create(
+        notificacion = models.Notificacion.objects.create(
             usuario=usuario,
             tipo=tipo,
             titulo=titulo,
             cuerpo=cuerpo,
         )
+        try:
+            transaction.on_commit(
+                lambda: _enviar_push_despues_del_commit(notificacion),
+            )
+        except Exception:
+            logger.warning(
+                'No se pudo programar el envío de la notificación push.',
+                exc_info=True,
+            )
+        return notificacion
     except Exception:
         # Una notificación es un efecto secundario: nunca debe tumbar la
         # operación de lealtad ni revertir su transacción.
@@ -62,6 +74,17 @@ def _crear_despues_del_commit(usuario, tipo, titulo, cuerpo):
     except Exception:
         logger.warning(
             'No se pudo crear una notificación interna diferida.',
+            exc_info=True,
+        )
+
+
+def _enviar_push_despues_del_commit(notificacion):
+    """Callback tolerante a fallos de red o de Expo."""
+    try:
+        push.enviar_notificacion(notificacion)
+    except Exception:
+        logger.warning(
+            'No se pudo enviar una notificación push.',
             exc_info=True,
         )
 

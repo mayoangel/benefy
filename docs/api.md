@@ -376,7 +376,16 @@ También puede ejecutarse desde el backend con
 para que la bandeja móvil no dependa de datos locales. El endpoint solo devuelve
 las notificaciones del usuario autenticado. El backend crea avisos `visita` al
 registrar una visita nueva y `cupon` al emitir un cupón por puntos o por
-recompensa meta; no hay notificaciones push.
+recompensa meta; además los envía a Expo Push Service a los dispositivos
+registrados, después de confirmar la transacción.
+
+`POST/DELETE /api/v1/notificaciones/dispositivo/` registra o elimina el token
+Expo del usuario autenticado. El token es único por instalación y se reasigna si
+la misma instalación inicia sesión con otra cuenta.
+
+`POST /api/v1/mi/notificaciones/prueba/` crea un aviso `sistema` en la bandeja y
+lo envía a los dispositivos registrados. El endpoint está limitado por
+`THROTTLE_NOTIFICACION_PRUEBA` (5/hora por defecto).
 
 ### Resolver QR antes de registrar
 
@@ -541,6 +550,6 @@ Benef AI documenta su API en `/docs`; el backend Django no genera OpenAPI.
 - Los CRUD de saldo/cupón no sustituyen los servicios de acumulación y emisión.
 - Crear un canje por CRUD no consume el cupón de forma atómica; usa
   `POST /cupones/{uuid}/canjear/`.
-- No hay métricas agregadas avanzadas, ranking, exportaciones ni envío push.
+- No hay métricas agregadas avanzadas, ranking ni exportaciones.
 - Los pagos son de demostración Stripe Sandbox; no hay CFDI, impuestos ni cobros
   reales.
