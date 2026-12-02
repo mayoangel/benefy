@@ -64,6 +64,24 @@ class LauncherTests(unittest.TestCase):
             env = dev.compose_environment(local=True)
             self.assertEqual(env['BENEF_AI_SERVICE_TOKEN'], 'replace-with-a-random-service-token')
             self.assertEqual(env['GEMINI_API_KEY'], 'your_gemini_key')
+            self.assertEqual(env['SUPABASE_STORAGE_BUCKET_NEGOCIOS'], 'business-assets')
+
+    def test_legacy_business_bucket_name_is_forwarded_to_compose(self):
+        dev = self.launcher()
+        with tempfile.TemporaryDirectory() as directory:
+            dev.CONFIG = Path(directory) / '.env'
+            dev.write_new_env(dev.CONFIG, {
+                'SECRET_KEY': 'synthetic-local-secret',
+                'SUPABASE_URL': 'https://project.supabase.co',
+                'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_synthetic',
+                'SUPABASE_STORAGE_BUCKET_BUSINESS_ASSETS': 'old-business-assets',
+            })
+            env = dev.compose_environment(local=True)
+
+        self.assertEqual(
+            env['SUPABASE_STORAGE_BUCKET_NEGOCIOS'],
+            'old-business-assets',
+        )
 
     def test_file_wins_over_stale_terminal_database_configuration(self):
         dev = self.launcher()

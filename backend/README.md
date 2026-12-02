@@ -66,14 +66,9 @@ y limpiar avatares.
 La imagen de producción es `Dockerfile.prod`, con Gunicorn, WhiteNoise y un
 entrypoint que ejecuta `collectstatic`. Railway detecta `railway.json`.
 
-<<<<<<< HEAD
 Las migraciones se ejecutan en un release controlado, no en cada réplica. La
-service role de Supabase solo se usa en el servidor para operaciones de Auth y
-Storage; nunca se envía al navegador.
-=======
 El procedimiento completo, variables, dominio, migraciones y rollback está en
 [operaciones](../docs/operaciones.md).
->>>>>>> origin/dev
 
 Las migraciones se ejecutan en un release controlado, no en cada réplica. No se
 aplican seeds ni resets al arrancar.
@@ -113,7 +108,6 @@ python manage.py test core.tests --noinput
 Las pruebas de demostración e históricas están separadas en
 `backend/optional_tests/` y no forman parte del CI:
 
-<<<<<<< HEAD
 Para logos y banners, crea en Supabase Storage un bucket público llamado
 `business-assets` (o configura `SUPABASE_STORAGE_BUCKET_NEGOCIOS`). El acceso de
 escritura se realiza desde el backend con la service role; no expongas esa clave
@@ -121,10 +115,11 @@ en el frontend. Se aceptan PNG, JPG y WebP de hasta 5 MB por imagen.
 
 Consulta [la guía de desarrollo](../docs/desarrollo-demo.md) y
 [el dataset de demo](../docs/demo-dataset.md).
-=======
+
+Las pruebas opcionales se ejecutan con:
+
 ```bash
 python manage.py test optional_tests
 ```
 
 No ejecutes pruebas contra el Supabase remoto de producción.
->>>>>>> origin/dev
