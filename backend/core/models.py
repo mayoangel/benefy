@@ -1237,7 +1237,6 @@ class DispositivoPush(models.Model):
         related_name='dispositivos_push',
     )
     expo_push_token = models.CharField(max_length=255, unique=True)
-    fecha_creacion = models.DateTimeField(auto_now_add=True)
     fecha_actualizacion = models.DateTimeField(auto_now=True)
 
     class Meta:
