@@ -418,6 +418,7 @@ export function RedeemScreen() {
               <View style={[walletStyles.qrFill, { width: `${progress}%` }]} />
             </View>
           </View>
+          <CouponBanner url={coupon.negocio_banner_url} />
           <Button label="Marcar como canjeado" icon="check" kind="quiet" onPress={() => setShowUsedPanel(true)} />
           {seconds === 0 && <Button label="Volver a mi cartera" onPress={() => router.navigate('/wallet')} />}
         </Screen>
@@ -436,6 +437,7 @@ export function RedeemScreen() {
   }
 
   return <Screen title="Canjear cupón" subtitle={businessName(coupon)}>
+    <CouponBanner url={coupon.negocio_banner_url} />
     <DetailTicket title={coupon.titulo_beneficio} subtitle={status || 'Cupón'} status={status || 'No disponible'}
       available={status === 'Disponible'}>
       <Copy>{coupon.descripcion_beneficio}</Copy>

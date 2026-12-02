@@ -20,6 +20,7 @@ import {
   useGenerarNotificacionPruebaMutation,
   usePerfilQuery,
 } from './queries';
+import { privacyDraft, termsDraft } from './legal-documents';
 import { notificationPermission } from './notificationPermission';
 import type { NotificationPermission } from './notificationPermission.types';
 import { notificationTypes, usePreferences } from './preferences';
@@ -597,14 +598,16 @@ export function PrivacyScreen() {
 
 const documents = ['Términos de uso', 'Aviso de privacidad'] as const;
 
-async function loadDocument(url: string | undefined) {
-  if (!url) throw new Error('Documento sin publicar');
+async function loadDocument(url: string | undefined, draft: string) {
+  if (!url?.trim()) return draft;
   const response = await fetch(url);
   if (!response.ok) throw new Error('No se pudo descargar el documento');
-  return response.text();
+  const text = (await response.text()).trim();
+  if (!text) throw new Error('El documento está vacío');
+  return text;
 }
-const loadTerms = () => loadDocument(process.env.EXPO_PUBLIC_TERMS_URL);
-const loadPrivacy = () => loadDocument(process.env.EXPO_PUBLIC_PRIVACY_URL);
+const loadTerms = () => loadDocument(process.env.EXPO_PUBLIC_TERMS_URL, termsDraft);
+const loadPrivacy = () => loadDocument(process.env.EXPO_PUBLIC_PRIVACY_URL, privacyDraft);
 
 export function LegalScreen() {
   const { doc } = useLocalSearchParams<{ doc?: string }>();
@@ -627,7 +630,7 @@ export function LegalScreen() {
     fetchDocument(kind);
   };
 
-  // Los documentos son estáticos de la instalación; se cargan una sola vez.
+  // Carga los documentos publicados si hay URLs configuradas.
   useEffect(() => {
     fetchDocument('terms');
     fetchDocument('privacy');
@@ -638,7 +641,7 @@ export function LegalScreen() {
     <Choice values={documents} value={selected} onChange={select} />
     {resource.loading && <Skeleton />}
     {resource.error && <Notice title="No se pudo cargar el documento"
-      message="Configura EXPO_PUBLIC_TERMS_URL y EXPO_PUBLIC_PRIVACY_URL con documentos públicos."
+      message="Revisa tu conexión e intenta de nuevo."
       retry={() => reload(selected === documents[0] ? 'terms' : 'privacy')} />}
     {resource.data && <Card><Heading>{selected}</Heading><Copy>{resource.data}</Copy></Card>}
   </Screen>;
