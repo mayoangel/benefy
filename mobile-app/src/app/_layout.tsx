@@ -1,4 +1,5 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -15,6 +16,8 @@ import {
   usePushNotificationObserver,
 } from '../lib/pushNotifications';
 import { BenefyThemeProvider, useBenefyTheme } from '../theme';
+
+SplashScreen.setOptions({ duration: 600, fade: true });
 
 function Routes() {
   const {

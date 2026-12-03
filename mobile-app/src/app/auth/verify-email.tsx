@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 36 },
   backButton: { alignSelf: 'flex-start', marginBottom: 24 },
-  backText: { color: colors.greenDark, fontSize: 15, fontWeight: '700' },
+  backText: { color: colors.brandDark, fontSize: 15, fontWeight: '700' },
   title: { color: colors.ink, fontSize: 28, fontWeight: '800', letterSpacing: -0.6, lineHeight: 34 },
   subtitle: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 6, marginBottom: 20 },
   errorBox: {
@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.line,
   },
-  noticeText: { color: colors.greenDark, fontSize: 13, fontWeight: '600' },
+  noticeText: { color: colors.brandDark, fontSize: 13, fontWeight: '600' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: 22,
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   primaryButton: {
-    backgroundColor: colors.green,
+    backgroundColor: colors.brand,
     borderRadius: 16,
     paddingVertical: 16,
     alignItems: 'center',
@@ -241,5 +241,5 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.72 },
   primaryButtonText: { color: colors.surface, fontSize: 15, fontWeight: '800' },
   resendButton: { alignItems: 'center', marginTop: 16 },
-  resendText: { color: colors.greenDark, fontSize: 13, fontWeight: '700' },
+  resendText: { color: colors.brandDark, fontSize: 13, fontWeight: '700' },
 });

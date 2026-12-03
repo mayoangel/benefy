@@ -223,8 +223,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     resizeMode: 'contain',
   },
-  logoMarkText: { color: colors.surface, fontSize: 19, fontWeight: '800' },
-  logoText: { color: colors.greenDark, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  logoText: { color: colors.brandDark, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
   title: { color: colors.ink, fontSize: 28, fontWeight: '800', letterSpacing: -0.6, lineHeight: 34 },
   subtitle: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 6, marginBottom: 20 },
   errorBox: {
@@ -258,7 +257,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   primaryButton: {
-    backgroundColor: colors.green,
+    backgroundColor: colors.brand,
     borderRadius: 16,
     paddingVertical: 16,
     alignItems: 'center',
@@ -268,5 +267,5 @@ const styles = StyleSheet.create({
   primaryButtonText: { color: colors.surface, fontSize: 15, fontWeight: '800' },
   footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
   footerText: { color: colors.muted, fontSize: 14 },
-  footerLink: { color: colors.greenDark, fontSize: 14, fontWeight: '800' },
+  footerLink: { color: colors.brandDark, fontSize: 14, fontWeight: '800' },
 });
