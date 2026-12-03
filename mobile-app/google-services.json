@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "938877014444",
+    "project_id": "benefy-98da4",
+    "storage_bucket": "benefy-98da4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:938877014444:android:63980560487da4825d2a09",
+        "android_client_info": {
+          "package_name": "com.dannysthdev.benefy"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAgTERwKdaLRh-UbSiSK2cdxlkjlgOKPNc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:938877014444:android:8c64c1cef3e569125d2a09",
+        "android_client_info": {
+          "package_name": "tech.benefy.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAgTERwKdaLRh-UbSiSK2cdxlkjlgOKPNc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

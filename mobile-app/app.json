@@ -53,6 +53,7 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [],
       "package": "tech.benefy.app",
+      "googleServicesFile": "./google-services.json",
       "versionCode": 1
     },
     "web": {
