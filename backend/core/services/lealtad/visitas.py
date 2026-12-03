@@ -9,9 +9,39 @@ from django.utils import timezone
 
 from core import models
 from core.services import notificaciones
-from core.services.lealtad import puntos, tarjetas
+from core.services.lealtad import alianzas, puntos, tarjetas
 from core.services.lealtad.errores import CuentaInactiva, NegocioInactivo, QRInvalido
 from core.utils.tiempo import ahora_utc, fecha_negocio
+
+
+def _detalle_cupon(cupon):
+    negocio = cupon.negocio
+    return {
+        'uuid': str(cupon.uuid),
+        'titulo': cupon.titulo_beneficio or cupon.recompensa.titulo,
+        'negocio': {
+            'id': negocio.pk if negocio is not None else None,
+            'nombre': negocio.nombre if negocio is not None else None,
+            'logo_url': negocio.logo_url if negocio is not None else None,
+        },
+        'origen': cupon.origen,
+    }
+
+
+def _detalle_emisiones(uuids, cupones_alianza):
+    """Arma el detalle en el mismo orden estable que ``cupones_emitidos``."""
+    por_uuid = {cupon.uuid: cupon for cupon in cupones_alianza}
+    faltantes = [uuid for uuid in uuids if uuid not in por_uuid]
+    if faltantes:
+        for cupon in models.CuponUsuario.objects.select_related(
+            'negocio', 'recompensa',
+        ).filter(uuid__in=faltantes):
+            por_uuid[cupon.uuid] = cupon
+    return [
+        _detalle_cupon(por_uuid[uuid])
+        for uuid in uuids
+        if uuid in por_uuid
+    ]
 
 
 def resolver_qr(qr_uuid):
@@ -61,6 +91,7 @@ def registrar_visita(*, usuario, qr_uuid, metodo_validacion='qr', ahora=None):
                 'puntos_otorgados': 0,
                 'tarjetas': [],
                 'cupones_emitidos': [],
+                'cupones_detalle': [],
             }
 
         try:
@@ -87,6 +118,7 @@ def registrar_visita(*, usuario, qr_uuid, metodo_validacion='qr', ahora=None):
                 'puntos_otorgados': 0,
                 'tarjetas': [],
                 'cupones_emitidos': [],
+                'cupones_detalle': [],
             }
 
         puntos_otorgados = 0
@@ -120,13 +152,21 @@ def registrar_visita(*, usuario, qr_uuid, metodo_validacion='qr', ahora=None):
         resultados_tarjetas = tarjetas.avanzar_tarjetas(
             usuario=usuario, negocio=negocio, ahora=ahora,
         )
-        cupones = [r['cupon'] for r in resultados_tarjetas if r['cupon']]
+        cupones_meta = [r['cupon'] for r in resultados_tarjetas if r['cupon']]
+        cupones_alianza = alianzas.emitir_beneficios_alianza(
+            usuario=usuario,
+            visita=visita,
+            ahora=ahora,
+        )
+        cupones = cupones_meta + [cupon.uuid for cupon in cupones_alianza]
+        cupones_detalle = _detalle_emisiones(cupones, cupones_alianza)
 
         notificaciones.notificar_visita(
             usuario=usuario,
             negocio=negocio,
             puntos_otorgados=puntos_otorgados,
             tarjetas=resultados_tarjetas,
+            cupones_alianza=cupones_alianza,
         )
 
         return {
@@ -135,6 +175,7 @@ def registrar_visita(*, usuario, qr_uuid, metodo_validacion='qr', ahora=None):
             'puntos_otorgados': puntos_otorgados,
             'tarjetas': resultados_tarjetas,
             'cupones_emitidos': cupones,
+            'cupones_detalle': cupones_detalle,
         }
 
 

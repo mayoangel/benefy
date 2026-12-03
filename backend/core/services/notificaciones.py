@@ -106,8 +106,10 @@ def programar_notificacion(usuario, tipo, titulo, cuerpo):
         )
 
 
-def notificar_visita(*, usuario, negocio, puntos_otorgados, tarjetas):
-    """Resume una visita nueva con negocio, puntos y sellos avanzados."""
+def notificar_visita(
+    *, usuario, negocio, puntos_otorgados, tarjetas, cupones_alianza=(),
+):
+    """Resume una visita nueva con negocio, puntos, sellos y cupones aliados."""
     try:
         nombre_negocio = (getattr(negocio, 'nombre', '') or '').strip() or 'tu negocio'
         partes = [f'Registramos tu visita en {nombre_negocio}.']
@@ -127,6 +129,21 @@ def notificar_visita(*, usuario, negocio, puntos_otorgados, tarjetas):
                 sufijo_completadas = 's' if completadas != 1 else ''
                 detalle += f' Completaste {completadas} tarjeta{sufijo_completadas}.'
             partes.append(detalle)
+
+        cupones_alianza = list(cupones_alianza or [])
+        if cupones_alianza:
+            beneficios = []
+            for cupon in cupones_alianza:
+                titulo = (
+                    getattr(cupon, 'titulo_beneficio', '')
+                    or getattr(getattr(cupon, 'recompensa', None), 'titulo', '')
+                    or 'tu beneficio'
+                )
+                emisor = getattr(getattr(cupon, 'negocio', None), 'nombre', '') or ''
+                beneficios.append(
+                    f'"{titulo}" en {emisor}' if emisor else f'"{titulo}"'
+                )
+            partes.append('Cupones de aliados: ' + '; '.join(beneficios) + '.')
 
         programar_notificacion(
             usuario,
@@ -157,6 +174,23 @@ def notificar_cupon(*, usuario, negocio, cupon):
             cuerpo = (
                 f'Completaste una tarjeta de sellos en {nombre_negocio} y '
                 f'obtuviste "{beneficio}". Ya está disponible en tu billetera.'
+            )
+        elif getattr(cupon, 'origen', '') == 'alianza_visita':
+            titulo = f'Cupón de alianza: {beneficio}'
+            cuerpo = (
+                f'Obtuviste "{beneficio}" de {nombre_negocio} como beneficio '
+                'de alianza. Ya está disponible en tu billetera.'
+            )
+        elif getattr(cupon, 'origen', '') == 'alianza_puntos':
+            fuente = getattr(cupon, 'negocio_puntos_origen', None)
+            nombre_fuente = (
+                (getattr(fuente, 'nombre', '') or '').strip()
+                or 'tu negocio aliado'
+            )
+            titulo = f'Cupón de alianza: {beneficio}'
+            cuerpo = (
+                f'Adquiriste "{beneficio}" en {nombre_negocio} con tus puntos '
+                f'de {nombre_fuente}. Ya está disponible en tu billetera.'
             )
         else:
             titulo = f'Cupón disponible: {beneficio}'

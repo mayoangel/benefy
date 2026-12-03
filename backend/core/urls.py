@@ -121,6 +121,9 @@ urlpatterns = [
     path("v1/alianzas/<int:pk>/rechazar/", views_alianzas.ResponderAlianzaAPIView.as_view(accion="rechazar"), name="alianza-rechazar"),
     path("v1/alianzas/<int:pk>/finalizar/", views_alianzas.FinalizarAlianzaAPIView.as_view(), name="alianza-finalizar"),
     path("v1/alianzas/<int:pk>/recompensas/", views_alianzas.RecompensaAlianzaAPIView.as_view(), name="alianza-recompensa"),
+    path("v1/alianzas/recompensas/<int:pk>/aprobar/", views_alianzas.AprobacionRecompensaAlianzaAPIView.as_view(accion="aprobar"), name="alianza-recompensa-aprobar"),
+    path("v1/alianzas/recompensas/<int:pk>/rechazar/", views_alianzas.AprobacionRecompensaAlianzaAPIView.as_view(accion="rechazar"), name="alianza-recompensa-rechazar"),
+    path("v1/alianzas/recompensas/<int:pk>/revocar/", views_alianzas.AprobacionRecompensaAlianzaAPIView.as_view(accion="revocar"), name="alianza-recompensa-revocar"),
 
     # Recompensa URLs
     path("v1/recompensa/crear/", views.RecompensaCreateAPIView.as_view(), name="recompensa-crear"),

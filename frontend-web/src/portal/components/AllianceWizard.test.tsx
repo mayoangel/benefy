@@ -61,7 +61,7 @@ test('wizard reviews and sends the proposal with business scoped dates', async (
     />,
   );
 
-  fireEvent.change(screen.getByLabelText('Condición de participación'), {
+  fireEvent.change(screen.getByLabelText('Mensaje de la propuesta'), {
     target: { value: 'Beneficio cruzado.' },
   });
   fireEvent.change(screen.getByLabelText('Inicio'), { target: { value: '2026-12-01' } });

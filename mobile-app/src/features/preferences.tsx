@@ -7,7 +7,6 @@ export const notificationTypes = [
   'Visita registrada',
   'Meta completada',
   'Cupón desbloqueado',
-  'Cupón de alianza',
   'Promociones',
 ] as const;
 

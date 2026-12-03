@@ -62,9 +62,9 @@ export default function HomeDashboard({
       <View style={styles.summary}>
         <View style={styles.row}>
           <View style={styles.flex}>
-            <Text style={styles.summaryLabel}>TOTAL ACUMULADO</Text>
+            <Text style={styles.summaryLabel}>PUNTOS EN TUS NEGOCIOS</Text>
             <Text style={styles.points}>
-              {points} <Text style={styles.pointsUnit}>pts Benefy</Text>
+              {points} <Text style={styles.pointsUnit}>pts por negocio</Text>
             </Text>
             <View style={styles.summaryTags}>
               <View style={styles.summaryTag}>

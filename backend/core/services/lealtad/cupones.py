@@ -11,19 +11,24 @@ from core.services import notificaciones
 from core.services.lealtad import puntos
 from core.services.lealtad.errores import (
     AlianzaVencida,
+    BeneficioNoAdquirible,
     ConflictoIdempotencia,
     ConfiguracionInvalida,
     CuponAjeno,
     CuponNoDisponible,
     CuponNoEncontrado,
     IdempotenciaInvalida,
+    LimiteObtencionAlcanzado,
     NegocioInactivo,
     RecompensaInactiva,
     RecompensaVencida,
     SinStock,
     SucursalInactiva,
     SucursalInvalida,
+    SucursalNoAutorizada,
     SucursalNoEncontrada,
+    SucursalRequerida,
+    SucursalesNoDisponibles,
 )
 from core.utils.tiempo import ahora_utc
 
@@ -52,8 +57,61 @@ def _validar_recompensa(recompensa, ahora):
         alianza = recompensa.alianza
         if alianza.status != 'activa' or alianza.fecha_fin < ahora:
             raise AlianzaVencida('La alianza de la recompensa no está vigente.')
+        # Corrección deliberada: el catálogo ya no publica alianzas futuras;
+        # la adquisición directa tampoco debe permitirlas.
+        if alianza.fecha_inicio > ahora:
+            raise AlianzaVencida('La alianza de la recompensa aún no inicia.')
     if recompensa.cantidad_disponible is not None and recompensa.cantidad_disponible <= 0:
         raise SinStock('La recompensa no tiene existencias disponibles.')
+
+
+def _validar_beneficio_puntos(usuario, recompensa, ahora):
+    """Revalida una recompensa B bajo los bloqueos de saldo y recompensa.
+
+    Importa los helpers de la modalidad A de forma diferida para evitar el
+    ciclo ``alianzas -> cupones -> alianzas``.
+    """
+    from core.services.lealtad import alianzas as alianzas_lealtad
+
+    if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
+        raise BeneficioNoAdquirible(
+            'La modalidad de beneficios con puntos no está habilitada.'
+        )
+    if recompensa.modalidad_alianza != 'puntos':
+        raise BeneficioNoAdquirible(
+            'El beneficio de alianza no se adquiere directamente con puntos.'
+        )
+    if recompensa.aprobacion_fuente != 'aprobada':
+        raise BeneficioNoAdquirible(
+            'El negocio que aporta los puntos aún no aprobó este beneficio.'
+        )
+    _validar_recompensa(recompensa, ahora)
+
+    alianza = recompensa.alianza
+    fuente = recompensa.negocio_fuente
+    if fuente is None:
+        raise ConfiguracionInvalida(
+            'El beneficio de alianza no tiene un negocio fuente configurado.'
+        )
+    if not fuente.status:
+        raise NegocioInactivo('El negocio que aporta los puntos está inactivo.')
+    participantes = {alianza.negocio1_id, alianza.negocio2_id}
+    if (
+        recompensa.negocio_id not in participantes
+        or fuente.pk not in participantes
+        or fuente.pk == recompensa.negocio_id
+    ):
+        raise BeneficioNoAdquirible(
+            'El beneficio no pertenece a los participantes de la alianza.'
+        )
+    if recompensa.campana_inicio and recompensa.campana_inicio > ahora:
+        raise RecompensaVencida('La campaña del beneficio aún no inicia.')
+    if recompensa.campana_fin and recompensa.campana_fin < ahora:
+        raise RecompensaVencida('La campaña del beneficio ya finalizó.')
+    if alianzas_lealtad._limite_alcanzado(usuario, recompensa, ahora):
+        raise LimiteObtencionAlcanzado(
+            'Ya alcanzaste el límite de obtenciones de este beneficio.'
+        )
 
 
 def _calcular_expiracion(recompensa, ahora):
@@ -100,12 +158,35 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
             )
         return existente, False
 
+    # Lectura previa sin bloqueo solo para decidir el orden de bloqueo. La
+    # modalidad de un beneficio de alianza no es editable, así que no puede
+    # cambiar entre esta lectura y el bloqueo de la fila. Todo ocurre dentro de
+    # la misma transacción para que el bloqueo preventivo del saldo se retenga.
     try:
         with transaction.atomic():
+            previa = models.Recompensa.objects.select_related(
+                'negocio_fuente',
+            ).filter(pk=recompensa_id).first()
+            if previa is None:
+                raise models.Recompensa.DoesNotExist
+            if previa.modalidad_alianza == 'puntos':
+                if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
+                    raise BeneficioNoAdquirible(
+                        'La modalidad de beneficios con puntos no está habilitada.'
+                    )
+                if previa.negocio_fuente_id is None:
+                    raise ConfiguracionInvalida(
+                        'El beneficio de alianza no tiene un negocio fuente configurado.'
+                    )
+                # Orden de bloqueo fijado: saldo del negocio fuente Y antes que
+                # la recompensa X. Así la adquisición B comparte el orden de la
+                # visita (saldo Y -> recompensa X) y no se produce un ciclo ABBA.
+                puntos.bloquear_saldo(usuario, previa.negocio_fuente)
+
             recompensa = models.Recompensa.objects.select_for_update(
                 of=('self',),
             ).select_related(
-                'negocio', 'dinamica', 'alianza',
+                'negocio', 'dinamica', 'alianza', 'negocio_fuente',
             ).get(pk=recompensa_id)
 
             # Segunda comprobación tras el bloqueo: otra petición pudo ganar.
@@ -117,11 +198,25 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
                     )
                 return existente, False
 
-            _validar_recompensa(recompensa, ahora)
-            expiracion = _calcular_expiracion(recompensa, ahora)
-            negocio = recompensa.negocio or (
-                recompensa.dinamica.negocio if recompensa.dinamica_id else None
-            )
+            if recompensa.modalidad_alianza == 'puntos':
+                _validar_beneficio_puntos(usuario, recompensa, ahora)
+                expiracion = _calcular_expiracion(recompensa, ahora)
+                fuente = recompensa.negocio_fuente
+                negocio = recompensa.negocio
+                origen = 'alianza_puntos'
+            else:
+                if recompensa.modalidad_alianza == 'visita':
+                    raise BeneficioNoAdquirible(
+                        'Este beneficio de alianza se obtiene por visita, '
+                        'no mediante adquisición directa.'
+                    )
+                _validar_recompensa(recompensa, ahora)
+                expiracion = _calcular_expiracion(recompensa, ahora)
+                negocio = recompensa.negocio or (
+                    recompensa.dinamica.negocio if recompensa.dinamica_id else None
+                )
+                fuente = None
+                origen = 'puntos'
             if negocio is None:
                 raise ConfiguracionInvalida('La recompensa no tiene un negocio asociado.')
 
@@ -129,31 +224,45 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
                 recompensa.cantidad_disponible -= 1
                 recompensa.save(update_fields=['cantidad_disponible'])
 
+            datos_cupon = {
+                'usuario': usuario,
+                'recompensa': recompensa,
+                'negocio': negocio,
+                'status': 'disponible',
+                'fecha_expiracion': expiracion,
+                'titulo_beneficio': recompensa.titulo,
+                'descripcion_beneficio': recompensa.descripcion,
+                'tipo_beneficio': recompensa.tipo,
+                'descuento_beneficio': recompensa.descuento,
+                'condiciones_beneficio': recompensa.terminos_condiciones,
+                'costo_pagado': recompensa.costo_desbloqueo,
+                'clave_idempotencia': clave,
+            }
+            if origen == 'alianza_puntos':
+                from core.services.lealtad.alianzas import _canje_snapshot
+
+                datos_cupon.update(
+                    origen=origen,
+                    negocio_puntos_origen=fuente,
+                    visita_origen=None,
+                    canje_snapshot=_canje_snapshot(recompensa),
+                )
+            else:
+                datos_cupon['origen'] = origen
+            cupon = models.CuponUsuario.objects.create(**datos_cupon)
+
             if recompensa.costo_desbloqueo:
+                negocio_puntos = fuente if origen == 'alianza_puntos' else negocio
                 puntos.consumir_puntos(
                     usuario=usuario,
-                    negocio=negocio,
+                    negocio=negocio_puntos,
                     cantidad=recompensa.costo_desbloqueo,
                     referencia=f'adquisicion:{clave}',
+                    cupon=cupon,
                     descripcion=f'Adquisición de cupón: {recompensa.titulo}',
                     ahora=ahora,
                 )
 
-            cupon = models.CuponUsuario.objects.create(
-                usuario=usuario,
-                recompensa=recompensa,
-                negocio=negocio,
-                origen='puntos',
-                status='disponible',
-                fecha_expiracion=expiracion,
-                titulo_beneficio=recompensa.titulo,
-                descripcion_beneficio=recompensa.descripcion,
-                tipo_beneficio=recompensa.tipo,
-                descuento_beneficio=recompensa.descuento,
-                condiciones_beneficio=recompensa.terminos_condiciones,
-                costo_pagado=recompensa.costo_desbloqueo,
-                clave_idempotencia=clave,
-            )
             notificaciones.notificar_cupon(
                 usuario=usuario,
                 negocio=negocio,
@@ -167,8 +276,20 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
         raise
 
 
-def _resolver_sucursal_canje(cupon, sucursal_id):
-    """Valida la sucursal explícita o la deduce solo si es única y está activa."""
+def _normalizar_sucursal_id(sucursal_id):
+    if isinstance(sucursal_id, bool) or not isinstance(sucursal_id, (int, str)):
+        raise SucursalInvalida('La sucursal no es válida.')
+    try:
+        sucursal_pk = int(sucursal_id.strip()) if isinstance(sucursal_id, str) else sucursal_id
+    except (TypeError, ValueError):
+        raise SucursalInvalida('La sucursal no es válida.') from None
+    if sucursal_pk <= 0 or sucursal_pk > 9223372036854775807:
+        raise SucursalInvalida('La sucursal no es válida.')
+    return sucursal_pk
+
+
+def _resolver_sucursal_actual(cupon, sucursal_id):
+    """Comportamiento histórico: cualquier sucursal activa del emisor."""
     if sucursal_id is None:
         activas = list(
             models.Sucursal.objects.filter(
@@ -178,15 +299,7 @@ def _resolver_sucursal_canje(cupon, sucursal_id):
         )
         return activas[0] if len(activas) == 1 else None
 
-    if isinstance(sucursal_id, bool) or not isinstance(sucursal_id, (int, str)):
-        raise SucursalInvalida('La sucursal no es válida.')
-    try:
-        sucursal_pk = int(sucursal_id.strip()) if isinstance(sucursal_id, str) else sucursal_id
-    except (TypeError, ValueError):
-        raise SucursalInvalida('La sucursal no es válida.') from None
-    if sucursal_pk <= 0 or sucursal_pk > 9223372036854775807:
-        raise SucursalInvalida('La sucursal no es válida.')
-
+    sucursal_pk = _normalizar_sucursal_id(sucursal_id)
     sucursal = models.Sucursal.objects.filter(
         pk=sucursal_pk,
         negocio_id=cupon.negocio_id,
@@ -196,6 +309,71 @@ def _resolver_sucursal_canje(cupon, sucursal_id):
     if not sucursal.status:
         raise SucursalInactiva('La sucursal está inactiva.')
     return sucursal
+
+
+def _sucursales_snapshot(cupon):
+    """IDs congelados al emitir; cualquier estructura inválida falla cerrada."""
+    snapshot = cupon.canje_snapshot
+    if not isinstance(snapshot, dict):
+        return None
+    ids = []
+    for fila in snapshot.get('sucursales') or []:
+        if not isinstance(fila, dict):
+            continue
+        try:
+            ids.append(int(fila.get('id')))
+        except (TypeError, ValueError):
+            continue
+    return ids
+
+
+def _resolver_sucursal_snapshot(cupon, sucursal_id):
+    """Aplica el alcance congelado ``seleccionadas`` sin ampliarlo nunca."""
+    ids = _sucursales_snapshot(cupon) or []
+    if sucursal_id is None:
+        activas = list(
+            models.Sucursal.objects.filter(
+                pk__in=ids,
+                negocio_id=cupon.negocio_id,
+                status=True,
+            ).order_by('pk')[:2]
+        )
+        if not activas:
+            raise SucursalesNoDisponibles(
+                'Las sucursales autorizadas del cupón no están disponibles.'
+            )
+        if len(activas) > 1:
+            raise SucursalRequerida(
+                'Este cupón requiere que elijas una de sus sucursales autorizadas.'
+            )
+        return activas[0]
+
+    sucursal_pk = _normalizar_sucursal_id(sucursal_id)
+    if sucursal_pk not in ids:
+        raise SucursalNoAutorizada(
+            'La sucursal indicada no está autorizada para este cupón.'
+        )
+    sucursal = models.Sucursal.objects.filter(
+        pk=sucursal_pk,
+        negocio_id=cupon.negocio_id,
+    ).first()
+    if sucursal is None:
+        raise SucursalNoEncontrada('La sucursal no existe.')
+    if not sucursal.status:
+        raise SucursalInactiva('La sucursal está inactiva.')
+    return sucursal
+
+
+def _resolver_sucursal_canje(cupon, sucursal_id):
+    """Valida la sucursal explícita o la deduce solo si es única y está activa."""
+    snapshot = cupon.canje_snapshot
+    if snapshot is None:
+        return _resolver_sucursal_actual(cupon, sucursal_id)
+    if isinstance(snapshot, dict) and snapshot.get('ambito') == 'todas':
+        return _resolver_sucursal_actual(cupon, sucursal_id)
+    # ``seleccionadas`` (o un snapshot corrupto) siempre falla cerrado: no se
+    # amplía el alcance a todas las sucursales del emisor.
+    return _resolver_sucursal_snapshot(cupon, sucursal_id)
 
 
 def canjear_cupon(*, usuario, cupon_uuid, sucursal_id=None, ahora=None):
@@ -216,7 +394,8 @@ def canjear_cupon(*, usuario, cupon_uuid, sucursal_id=None, ahora=None):
             cupon = models.CuponUsuario.objects.select_for_update(
                 of=('self',),
             ).select_related(
-                'recompensa', 'negocio',
+                'recompensa', 'negocio', 'negocio_puntos_origen',
+                'visita_origen__negocio', 'recompensa__negocio_fuente',
             ).filter(uuid=cupon_uuid).first()
             if cupon is None:
                 raise CuponNoEncontrado('El cupón no existe.')
@@ -226,6 +405,10 @@ def canjear_cupon(*, usuario, cupon_uuid, sucursal_id=None, ahora=None):
                 raise CuponNoDisponible('El cupón está vencido.')
             if cupon.status != 'disponible':
                 raise CuponNoDisponible('El cupón ya fue utilizado o anulado.')
+            # Corrección deliberada: un negocio desactivado no debe validar
+            # cupones ya emitidos. Los cupones históricos siguen consultables.
+            if cupon.negocio_id and not cupon.negocio.status:
+                raise NegocioInactivo('El negocio del cupón está inactivo.')
             if cupon.fecha_expiracion <= ahora:
                 raise CuponNoDisponible('El cupón está vencido.')
             if models.Canje.objects.filter(cupon=cupon).exists():

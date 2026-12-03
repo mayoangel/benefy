@@ -108,7 +108,7 @@ export default function AllianceWizard({
         <div className="portal-alliance-body">
           <div className="portal-form-grid">
             <label className="portal-form-wide" htmlFor={`${id}-condicion`}>
-              <span>Condición de participación</span>
+              <span>Mensaje de la propuesta</span>
               <textarea
                 id={`${id}-condicion`}
                 rows={4}
@@ -161,7 +161,7 @@ export default function AllianceWizard({
         <div className="portal-alliance-body">
           <dl className="portal-review">
             <div><dt>Comercio</dt><dd>{merchant.nombre}</dd></div>
-            <div><dt>Condición</dt><dd>{condicion.trim()}</dd></div>
+            <div><dt>Mensaje</dt><dd>{condicion.trim()}</dd></div>
             <div><dt>Vigencia</dt><dd>{fechaCorta(inicio)} a {fechaCorta(fin)}</dd></div>
           </dl>
           <p className="portal-muted">

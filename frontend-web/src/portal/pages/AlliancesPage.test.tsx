@@ -134,6 +134,33 @@ test('a deep link can open the received proposals tab directly', async () => {
   cleanup();
 });
 
+test('opens on active alliances by default and summarizes the program', async () => {
+  const activa = {
+    ...alianza,
+    id: 11,
+    status: 'activa' as const,
+    vigente: true,
+    direccion: 'enviada' as const,
+    fecha_fin: new Date(Date.now() + 10 * 86400000).toISOString(),
+  };
+  vi.mocked(api.getAlliances).mockResolvedValue([activa]);
+  vi.mocked(api.discoverAlliances).mockResolvedValue([negocio]);
+
+  render(
+    <MemoryRouter initialEntries={['/portal/negocio/1/alianzas']}>
+      <Routes>
+        <Route path="/portal/negocio/:negocioId/alianzas" element={<AlliancesPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  const tabActivas = await screen.findByRole('tab', { name: /Activas/ });
+  expect(tabActivas.getAttribute('aria-selected')).toBe('true');
+  expect(await screen.findByText('Alianzas activas')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Ver alianza' })).toBeTruthy();
+  cleanup();
+});
+
 test('free plan can receive proposals but cannot send them', async () => {
   planState.premium = false;
   vi.mocked(api.getAlliances).mockResolvedValue([]);

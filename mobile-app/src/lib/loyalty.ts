@@ -45,11 +45,15 @@ export function estadoRecompensa(
   puntos: number,
   ahora = Date.now(),
 ): string {
+  if (recompensa.estado_disponibilidad === 'vencido') return 'Vencida';
+  if (recompensa.estado_disponibilidad === 'agotado') return 'Agotada';
   if (recompensa.fecha_expiracion) {
     const expiracion = Date.parse(recompensa.fecha_expiracion);
     if (!Number.isNaN(expiracion) && expiracion < ahora) return 'Vencida';
   }
   if (recompensa.cantidad_disponible === 0) return 'Agotada';
+  // Los beneficios por visita no se compran: los puntos no limitan su estado.
+  if (recompensa.modalidad_alianza === 'visita') return 'Disponible';
   if (puntos < recompensa.costo_desbloqueo) {
     return `Te faltan ${recompensa.costo_desbloqueo - puntos} puntos`;
   }

@@ -152,6 +152,7 @@ export function useAdquirirCuponMutation() {
     onSuccess: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: keys.billetera(userId) }),
       queryClient.invalidateQueries({ queryKey: keys.cupones(userId) }),
+      queryClient.invalidateQueries({ queryKey: keys.notificaciones(userId) }),
       queryClient.invalidateQueries({ queryKey: ['catalogo'] }),
     ]),
   });
