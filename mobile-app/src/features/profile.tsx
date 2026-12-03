@@ -73,7 +73,7 @@ export function ProfileScreen() {
   const puntos = saldos.reduce((total, item) => total + item.saldo_actual, 0);
   const premiosListos = tarjetas.filter(item => item.sellos_actuales >= item.meta).length;
   const metrics = [
-    { label: 'Puntos totales', value: walletReady ? puntos : '—' },
+    { label: 'Puntos en tus negocios', value: walletReady ? puntos : '—' },
     { label: 'Comercios activos', value: walletReady ? negocios.size : '—' },
     { label: 'Premios listos', value: walletReady ? premiosListos : '—' },
   ];
@@ -617,7 +617,7 @@ export function NotificationSettingsScreen() {
     {permission === 'unavailable' && <Notice title="Permisos disponibles en Android y iOS" />}
     {permission && permission !== 'unavailable' && permission !== 'granted' && <Card>
       <Heading>Activa los avisos de Benefy</Heading>
-      <Copy>Recibe avisos sobre tus visitas, metas, cupones, alianzas y promociones.</Copy>
+      <Copy>Recibe avisos sobre tus visitas, metas, cupones y promociones.</Copy>
       {permission === 'undetermined' && !notificationPrompted
         ? <Button label="Activar notificaciones" onPress={() => void request()} disabled={pending} />
         : <><Copy>Los avisos están desactivados. Puedes seguir usando Benefy y cambiar el permiso en los ajustes.</Copy>

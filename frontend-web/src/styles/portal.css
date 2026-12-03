@@ -381,6 +381,39 @@ body { background: var(--portal-bg); }
 .portal-alliance-timeline strong { font-size: 12px; text-transform: capitalize; }
 .portal-alliance-timeline span { color: #314f5d; font-size: 12px; }
 .portal-alliance-timeline small { color: var(--portal-muted); font-size: 11px; }
+.portal-alliance-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 18px 0 22px; }
+.portal-alliance-kpis .portal-kpi,
+.portal-alliance-kpis .portal-kpi:nth-child(-n+3) { grid-column: auto; padding: 18px; }
+.portal-alliance-modalities { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.portal-alliance-modality { display: grid; gap: 7px; align-content: start; padding: 18px; border: 1px solid var(--portal-line); border-radius: 10px; background: white; color: var(--portal-navy); text-align: left; font: inherit; cursor: pointer; }
+.portal-alliance-modality:hover { border-color: #9dc5b6; }
+.portal-alliance-modality.is-selected { border-color: var(--portal-green); background: #f5fbf8; box-shadow: 0 0 0 2px rgb(0 108 75 / 12%); }
+.portal-alliance-modality .portal-badge { justify-self: start; }
+.portal-alliance-modality strong { font-family: var(--heading); font-size: 15px; letter-spacing: -.01em; }
+.portal-alliance-modality p { margin: 0; color: #314f5d; font-size: 12px; line-height: 1.6; }
+.portal-alliance-modality small { color: var(--portal-muted); font-size: 11px; line-height: 1.5; }
+.portal-alliance-choice-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border: 1px solid var(--portal-line); border-radius: 8px; background: #f7fafb; }
+.portal-alliance-choice-summary p { flex: 1; min-width: 220px; margin: 0; color: #314f5d; font-size: 12px; line-height: 1.55; }
+.portal-alliance-readonly { align-self: center; margin: 0; color: var(--portal-muted); font-size: 12px; line-height: 1.55; }
+.portal-alliance-readonly strong { color: var(--portal-navy); }
+.portal-alliance-advanced { padding: 12px 14px; border: 1px solid var(--portal-line); border-radius: 8px; background: white; }
+.portal-alliance-advanced summary { cursor: pointer; color: var(--portal-navy); font-size: 13px; font-weight: 600; }
+.portal-alliance-advanced .portal-form-grid { margin-top: 14px; }
+.portal-alliance-branches { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; border: 0; }
+.portal-alliance-branches legend { margin-bottom: 6px; color: var(--portal-muted); font-size: 12px; font-weight: 600; }
+.portal-alliance-benefit { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; }
+.portal-alliance-benefit.is-inactive { opacity: .68; }
+.portal-alliance-benefit-copy { flex: 1; min-width: 0; }
+.portal-alliance-benefit-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.portal-alliance-benefit-title strong { display: inline; font-size: 14px; }
+.portal-alliance-benefit-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 16px; margin: 10px 0 7px; }
+.portal-alliance-benefit-details div { min-width: 0; }
+.portal-alliance-benefit-details dt { color: var(--portal-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.portal-alliance-benefit-details dd { margin: 2px 0 0; color: var(--portal-navy); font-size: 12px; overflow-wrap: anywhere; }
+.portal-alliance-benefit-side { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 230px; }
+.portal-alliance-benefit-side > p { margin: 0; text-align: right; font-size: 11px; }
+.portal-alliance-benefit-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.portal-alliance-benefit-form .portal-alliance-section-head { margin-bottom: 12px; }
 .portal-alliance-dialog .portal-state { min-height: auto; padding: 14px; text-align: left; align-items: flex-start; }
 .portal-alliance-dialog .portal-loading { min-height: 120px; }
 .portal-alliance-dialog button:focus-visible { outline: 3px solid var(--portal-green); outline-offset: 3px; }
@@ -395,8 +428,17 @@ body { background: var(--portal-bg); }
   .portal-kpi strong { font-size: 26px; }
   .portal-plan-features ul { grid-template-columns: 1fr; }
 }
+@media (max-width: 1100px) {
+  .portal-alliance-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 860px) {
   .portal-sidebar { z-index: 20; width: 300px; max-width: calc(100vw - 24px); visibility: hidden; transform: translateX(-100%); }
+  .portal-alliance-modalities { grid-template-columns: 1fr; }
+  .portal-alliance-dialog { padding: 20px; }
+  .portal-alliance-summary { grid-template-columns: 1fr; gap: 16px; }
+  .portal-alliance-benefit { flex-direction: column; }
+  .portal-alliance-benefit-side { max-width: none; align-items: flex-start; }
+  .portal-alliance-benefit-actions { flex-direction: row; flex-wrap: wrap; }
   .portal-sidebar.is-open { visibility: visible; transform: translateX(0); }
   .portal-main { margin-left: 0; }
   .portal-menu-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -473,6 +515,9 @@ body { background: var(--portal-bg); }
   .portal-review div { grid-template-columns: 1fr; gap: 3px; }
   .portal-alliance-card-head { flex-wrap: wrap; }
   .portal-alliance-card-head .portal-badge { margin-left: 57px; }
+  .portal-alliance-kpis { grid-template-columns: 1fr; gap: 10px; }
+  .portal-alliance-benefit-details { grid-template-columns: 1fr; }
+  .portal-alliance-section-head .portal-button { width: 100%; }
   .portal-tabs { margin-inline: -10px; padding-inline: 10px; }
   .portal-period-toolbar { padding: 16px; }
   .portal-period-preset-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }

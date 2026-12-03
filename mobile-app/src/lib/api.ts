@@ -73,6 +73,13 @@ export type TarjetaResultado = {
   cupon: string | null;
 };
 
+export type CuponEmitidoDetalle = {
+  uuid: string;
+  titulo: string;
+  negocio: { id: number; nombre: string; logo_url: string | null };
+  origen: string;
+};
+
 export type VisitaResultado = {
   visita: {
     id: number;
@@ -85,6 +92,7 @@ export type VisitaResultado = {
   puntos_otorgados: number;
   tarjetas: TarjetaResultado[];
   cupones_emitidos: string[];
+  cupones_detalle?: CuponEmitidoDetalle[];
 };
 
 export type Paginado<T> = {
@@ -119,6 +127,31 @@ export type NegocioDirectorio = {
   sucursales: SucursalDirectorio[];
 };
 
+export type RecompensaAliada = {
+  id: number;
+  titulo: string;
+  descripcion: string;
+  tipo: string;
+  descuento: string | null;
+  modalidad: 'visita' | 'puntos';
+  emisor: { id: number; nombre: string; logo_url: string | null };
+  negocio_canje: { id: number; nombre: string };
+  negocio_puntos: { id: number; nombre: string } | null;
+  frecuencia: string;
+  frecuencia_texto: string;
+  maximo_por_cliente: number | null;
+  vigencia_dias: number | null;
+  fecha_expiracion: string | null;
+  campana_inicio: string | null;
+  campana_fin: string | null;
+  ambito_canje: 'todas' | 'seleccionadas';
+  sucursales_autorizadas: { id: number; nombre: string }[];
+  terminos_condiciones: string;
+  cantidad_disponible: number | null;
+  costo_desbloqueo: number;
+  estado_disponibilidad: 'disponible' | 'agotado' | 'vencido';
+};
+
 export type RecompensaCatalogo = {
   negocio_banner_url?: string | null;
   id: number;
@@ -136,6 +169,12 @@ export type RecompensaCatalogo = {
   negocio_nombre: string | null;
   negocio_logo_url: string | null;
   es_alianza: boolean;
+  modalidad_alianza?: 'visita' | 'puntos' | null;
+  negocio_puntos?: { id: number; nombre: string } | null;
+  negocio_canje?: { id: number; nombre: string } | null;
+  frecuencia_texto?: string;
+  fuente_nombre?: string;
+  estado_disponibilidad?: 'disponible' | 'agotado' | 'vencido';
 };
 
 export type CatalogoResultado = {
@@ -153,6 +192,7 @@ export type CatalogoResultado = {
   };
   sucursales: SucursalDirectorio[];
   recompensas: RecompensaCatalogo[];
+  recompensas_aliadas?: RecompensaAliada[];
 };
 
 export type SaldoPuntos = {
@@ -183,6 +223,11 @@ export type Tarjeta = {
   cupon: string | null;
 };
 
+export type CanjeSnapshot = {
+  ambito: 'todas' | 'seleccionadas';
+  sucursales?: { id: number; nombre: string }[];
+};
+
 export type Cupon = {
   negocio_banner_url?: string | null;
   id?: number;
@@ -202,6 +247,12 @@ export type Cupon = {
   costo_pagado: number;
   fecha_emision: string;
   fecha_expiracion: string;
+  es_alianza?: boolean;
+  es_alianza_visita?: boolean;
+  negocio_puntos_origen?: { id: number; nombre: string } | null;
+  negocio_aliado_origen?: { id: number; nombre: string } | null;
+  visita_origen?: number | null;
+  canje_snapshot?: CanjeSnapshot | null;
 };
 
 export type BilleteraResultado = {

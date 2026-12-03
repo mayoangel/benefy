@@ -103,6 +103,21 @@ describe('estadoRecompensa', () => {
     expect(estadoRecompensa(recompensa({ costo_desbloqueo: 100 }), 100, ahora))
       .toBe('Disponible');
   });
+
+  it('un beneficio por visita no depende de los puntos', () => {
+    expect(estadoRecompensa(recompensa({
+      modalidad_alianza: 'visita', costo_desbloqueo: 0, cantidad_disponible: 3,
+    }), 0, ahora)).toBe('Disponible');
+    expect(estadoRecompensa(recompensa({
+      modalidad_alianza: 'visita', estado_disponibilidad: 'agotado',
+    }), 0, ahora)).toBe('Agotada');
+  });
+
+  it('un beneficio con puntos del aliado usa el saldo del negocio actual', () => {
+    expect(estadoRecompensa(recompensa({
+      modalidad_alianza: 'puntos', costo_desbloqueo: 100,
+    }), 30, ahora)).toBe('Te faltan 70 puntos');
+  });
 });
 
 describe('estadoCupon', () => {

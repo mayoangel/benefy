@@ -403,9 +403,23 @@ export type NegocioAliado = {
   categoria_nombre: string;
 };
 
+export type ModalidadAlianza = 'legacy' | 'visita' | 'puntos';
+export type FrecuenciaObtencion = 'unica' | 'por_visita' | 'semanal' | 'mensual';
+export type AprobacionFuente = 'no_requerida' | 'pendiente' | 'aprobada' | 'rechazada' | 'revocada';
+
 export type EventoAlianza = {
   id: number;
-  accion: 'solicitud' | 'aceptacion' | 'rechazo' | 'finalizacion' | 'recompensa';
+  accion:
+    | 'solicitud'
+    | 'aceptacion'
+    | 'rechazo'
+    | 'finalizacion'
+    | 'recompensa'
+    | 'beneficio_editado'
+    | 'beneficio_desactivado'
+    | 'beneficio_aprobado'
+    | 'beneficio_rechazado'
+    | 'beneficio_revocado';
   actor_correo: string;
   detalle: string;
   fecha: string;
@@ -424,6 +438,17 @@ export type RecompensaAlianza = {
   fecha_expiracion: string | null;
   vigencia_dias: number | null;
   cantidad_disponible: number | null;
+  modalidad_alianza: ModalidadAlianza | null;
+  negocio_fuente: number | null;
+  frecuencia_obtencion: FrecuenciaObtencion;
+  maximo_por_cliente: number | null;
+  ambito_canje: 'todas' | 'seleccionadas';
+  sucursales_autorizadas: number[];
+  campana_inicio: string | null;
+  campana_fin: string | null;
+  aprobacion_fuente: AprobacionFuente;
+  aprobado_por: number | null;
+  fecha_aprobacion: string | null;
 };
 
 export type AlianzaResumen = {
