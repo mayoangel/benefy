@@ -531,6 +531,30 @@ def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
             codigo='campo_inmutable',
         )
 
+    # La desactivación de seguridad se permite siempre, incluso con el flag
+    # apagado, y es idempotente (no duplica el evento si ya estaba inactiva).
+    solo_desactiva = set(datos) <= {'status'} and datos.get('status') is False
+    if solo_desactiva:
+        if recompensa.status:
+            recompensa.status = False
+            recompensa.save(update_fields=['status'])
+            _registrar_evento(
+                recompensa.alianza,
+                'beneficio_desactivado',
+                usuario,
+                f'Beneficio “{recompensa.titulo}” desactivado.',
+            )
+        return recompensa
+
+    # Con el flag apagado cualquier otra escritura (incluida una reactivación)
+    # exige la funcionalidad habilitada.
+    if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
+        raise ErrorAlianza(
+            'La modalidad de beneficios por visita no está habilitada.',
+            codigo='funcionalidad_no_disponible',
+            status_code=403,
+        )
+
     alianza = recompensa.alianza
     if 'frecuencia_obtencion' in datos and (
         datos['frecuencia_obtencion'] not in dict(models.FRECUENCIAS_OBTENCION)
@@ -586,6 +610,7 @@ def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
         )
 
     nuevo_status = datos.get('status', recompensa.status)
+    estaba_activa = recompensa.status
     if not recompensa.status and nuevo_status:
         planes.verificar_capacidad(
             recompensa.negocio,
@@ -602,6 +627,9 @@ def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
         recompensa.sucursales_autorizadas.set(sucursales)
 
     desactivado = datos.get('status') is False
+    if desactivado and not estaba_activa:
+        # Desactivación idempotente: ya estaba inactiva, no se duplica el evento.
+        return recompensa
     _registrar_evento(
         alianza,
         'beneficio_desactivado' if desactivado else 'beneficio_editado',
@@ -611,5 +639,37 @@ def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
             if desactivado
             else f'Beneficio “{recompensa.titulo}” actualizado.'
         ),
+    )
+    return recompensa
+
+
+@transaction.atomic
+def desactivar_recompensa_alianza(*, usuario, recompensa_id):
+    """Desactiva sin borrar cualquier beneficio de alianza, con auditoría.
+
+    Se usa desde el DELETE genérico para impedir el borrado físico de beneficios
+    de alianza. Es idempotente y no depende del flag BENEFY_ALIANZAS_AB.
+    """
+    recompensa = models.Recompensa.objects.select_for_update(
+        of=('self',),
+    ).select_related(
+        'negocio', 'alianza',
+    ).filter(pk=recompensa_id).first()
+    if recompensa is None or recompensa.alianza_id is None:
+        raise ErrorAlianza(
+            'El beneficio de alianza no existe.',
+            codigo='recompensa_no_encontrada',
+            status_code=404,
+        )
+    _validar_dueno(usuario, recompensa.negocio)
+    if not recompensa.status:
+        return recompensa
+    recompensa.status = False
+    recompensa.save(update_fields=['status'])
+    _registrar_evento(
+        recompensa.alianza,
+        'beneficio_desactivado',
+        usuario,
+        f'Beneficio “{recompensa.titulo}” desactivado.',
     )
     return recompensa

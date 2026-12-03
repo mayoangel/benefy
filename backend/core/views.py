@@ -421,6 +421,22 @@ class RecompensaDeleteAPIView(ResourceAccessMixin, generics.DestroyAPIView):
     queryset = models.Recompensa.objects.all()
     serializer_class = serializers.RecompensaSerializerDelete
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.alianza_id is not None:
+            # Cualquier beneficio de alianza (A/B y legacy) se desactiva con
+            # auditoría; nunca se borra físicamente. Funciona también con el
+            # flag BENEFY_ALIANZAS_AB apagado por ser operación de seguridad.
+            recompensa = alianzas.desactivar_recompensa_alianza(
+                usuario=request.user,
+                recompensa_id=instance.pk,
+            )
+            return Response(
+                serializers.RecompensaAlianzaSerializer(recompensa).data,
+                status=status.HTTP_200_OK,
+            )
+        return super().destroy(request, *args, **kwargs)
+
 
 # RegistroActividad: las cinco operaciones mantienen sus rutas independientes.
 class RegistroActividadCreateAPIView(SoloLecturaMixin, ResourceAccessMixin, generics.CreateAPIView):
