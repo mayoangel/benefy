@@ -152,3 +152,17 @@ class RecompensaAlianzaAPIView(APIView):
             serializers.RecompensaAlianzaSerializer(recompensa).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class AprobacionRecompensaAlianzaAPIView(APIView):
+    """Aprobación, rechazo o revocación por el dueño del negocio fuente."""
+
+    permission_classes = [permissions.EsUsuarioBenefy]
+    accion = 'aprobar'
+
+    def post(self, request, pk):
+        operacion = getattr(alianzas, f'{self.accion}_recompensa_alianza')
+        recompensa = operacion(usuario=request.user, recompensa_id=pk)
+        return Response(
+            serializers.RecompensaAlianzaSerializer(recompensa).data,
+        )

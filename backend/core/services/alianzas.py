@@ -24,6 +24,33 @@ CAMPOS_EDITABLES_RECOMPENSA_ALIANZA = frozenset({
     'status',
 })
 
+# La modalidad B permite ajustar la economía mientras la fuente no la apruebe.
+CAMPOS_ECONOMICOS_RECOMPENSA_ALIANZA_B = frozenset({
+    'negocio_fuente',
+    'costo_desbloqueo',
+    'tipo',
+    'descuento',
+    'terminos_condiciones',
+    'frecuencia_obtencion',
+    'maximo_por_cliente',
+    'campana_inicio',
+    'campana_fin',
+    'ambito_canje',
+    'sucursales_autorizadas',
+})
+
+CAMPOS_EDITABLES_RECOMPENSA_ALIANZA_B = (
+    CAMPOS_EDITABLES_RECOMPENSA_ALIANZA
+    | CAMPOS_ECONOMICOS_RECOMPENSA_ALIANZA_B
+)
+
+# Una vez aprobada, la economía queda congelada. Modalidad, negocio y alianza
+# nunca se editan en un beneficio existente.
+CAMPOS_INMUTABLES_RECOMPENSA_ALIANZA_B_APROBADA = (
+    CAMPOS_ECONOMICOS_RECOMPENSA_ALIANZA_B
+    | {'modalidad_alianza', 'negocio', 'alianza'}
+)
+
 
 class ErrorAlianza(APIException):
     """Error estable para que el portal pueda mostrar el motivo."""
@@ -387,25 +414,8 @@ def _validar_campana(alianza, datos):
         )
 
 
-def _validar_beneficio_visita(alianza, emisor, datos, sucursales):
-    fuente = datos.get('negocio_fuente')
-    if fuente is None:
-        raise ErrorAlianza(
-            'Indica el negocio que origina la visita.',
-            codigo='negocio_fuente_invalido',
-        )
-    otro = _otro_participante(alianza, emisor)
-    if otro is None or fuente.pk != otro.pk:
-        raise ErrorAlianza(
-            'El negocio fuente debe ser el otro participante de la alianza.',
-            codigo='negocio_fuente_invalido',
-        )
-    if not fuente.status:
-        raise ErrorAlianza(
-            'El negocio fuente debe estar activo.',
-            codigo='negocio_fuente_invalido',
-            status_code=409,
-        )
+def _validar_campos_beneficio(alianza, emisor, datos, sucursales):
+    """Reglas compartidas de frecuencia, stock, alcance y campaña."""
     frecuencia = datos.get('frecuencia_obtencion', 'unica')
     if frecuencia not in dict(models.FRECUENCIAS_OBTENCION):
         raise ErrorAlianza(
@@ -445,6 +455,60 @@ def _validar_beneficio_visita(alianza, emisor, datos, sucursales):
     _validar_campana(alianza, datos)
 
 
+def _validar_beneficio_visita(alianza, emisor, datos, sucursales):
+    fuente = datos.get('negocio_fuente')
+    if fuente is None:
+        raise ErrorAlianza(
+            'Indica el negocio que origina la visita.',
+            codigo='negocio_fuente_invalido',
+        )
+    otro = _otro_participante(alianza, emisor)
+    if otro is None or fuente.pk != otro.pk:
+        raise ErrorAlianza(
+            'El negocio fuente debe ser el otro participante de la alianza.',
+            codigo='negocio_fuente_invalido',
+        )
+    if not fuente.status:
+        raise ErrorAlianza(
+            'El negocio fuente debe estar activo.',
+            codigo='negocio_fuente_invalido',
+            status_code=409,
+        )
+    _validar_campos_beneficio(alianza, emisor, datos, sucursales)
+
+
+def _validar_beneficio_puntos(alianza, emisor, datos, sucursales):
+    fuente = datos.get('negocio_fuente')
+    if fuente is None:
+        raise ErrorAlianza(
+            'Indica el negocio que aporta los puntos.',
+            codigo='negocio_fuente_invalido',
+        )
+    otro = _otro_participante(alianza, emisor)
+    if otro is None or fuente.pk != otro.pk:
+        raise ErrorAlianza(
+            'El negocio que aporta los puntos debe ser el otro participante de la alianza.',
+            codigo='negocio_fuente_invalido',
+        )
+    if not fuente.status:
+        raise ErrorAlianza(
+            'El negocio que aporta los puntos debe estar activo.',
+            codigo='negocio_fuente_invalido',
+            status_code=409,
+        )
+    costo = datos.get('costo_desbloqueo')
+    if costo is None or costo <= 0:
+        raise ErrorAlianza(
+            'El costo en puntos debe ser mayor que cero.',
+            codigo='configuracion_invalida',
+        )
+    _validar_tipo_descuento(
+        datos.get('tipo', 'gratis'),
+        datos.get('descuento'),
+    )
+    _validar_campos_beneficio(alianza, emisor, datos, sucursales)
+
+
 @transaction.atomic
 def crear_recompensa(*, usuario, alianza, negocio, datos):
     if not puede_ver(usuario, alianza):
@@ -478,12 +542,17 @@ def crear_recompensa(*, usuario, alianza, negocio, datos):
     sucursales = list(datos.pop('sucursales_autorizadas', None) or [])
     modalidad = datos.get('modalidad_alianza')
     if modalidad == 'puntos':
-        raise ErrorAlianza(
-            'La modalidad de puntos se habilitará en una fase posterior.',
-            codigo='modalidad_no_disponible',
-            status_code=409,
-        )
-    if modalidad == 'visita':
+        if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
+            raise ErrorAlianza(
+                'La modalidad de beneficios con puntos no está habilitada.',
+                codigo='funcionalidad_no_disponible',
+                status_code=403,
+            )
+        _validar_beneficio_puntos(alianza, negocio, datos, sucursales)
+        datos['aprobacion_fuente'] = 'pendiente'
+        datos['aprobado_por'] = None
+        datos['fecha_aprobacion'] = None
+    elif modalidad == 'visita':
         if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
             raise ErrorAlianza(
                 'La modalidad de beneficios por visita no está habilitada.',
@@ -498,7 +567,10 @@ def crear_recompensa(*, usuario, alianza, negocio, datos):
         negocio=negocio,
         **datos,
     )
-    if modalidad == 'visita' and recompensa.ambito_canje == 'seleccionadas':
+    if (
+        modalidad in ('visita', 'puntos')
+        and recompensa.ambito_canje == 'seleccionadas'
+    ):
         recompensa.sucursales_autorizadas.set(sucursales)
     _registrar_evento(
         alianza, 'recompensa', usuario,
@@ -507,29 +579,137 @@ def crear_recompensa(*, usuario, alianza, negocio, datos):
     return recompensa
 
 
+def _validar_tipo_descuento(tipo, descuento):
+    if tipo not in dict(models.TIPOS_RECOMPENSAS):
+        raise ErrorAlianza(
+            'El tipo de beneficio no es válido.',
+            codigo='configuracion_invalida',
+        )
+    if tipo == 'descuento':
+        if descuento is None or descuento <= 0 or descuento > 100:
+            raise ErrorAlianza(
+                'El descuento porcentual debe ser mayor que cero y no superar 100.',
+                codigo='configuracion_invalida',
+            )
+    elif tipo == 'descuento_fijo':
+        if descuento is None or descuento <= 0:
+            raise ErrorAlianza(
+                'El descuento fijo debe ser mayor que cero.',
+                codigo='configuracion_invalida',
+            )
+    elif descuento is not None:
+        raise ErrorAlianza(
+            'Un beneficio gratis no debe especificar un descuento.',
+            codigo='configuracion_invalida',
+        )
+
+
+def _validar_edicion_beneficio_puntos(recompensa, datos, sucursales):
+    """Valida una edición parcial B combinando datos nuevos y actuales."""
+    alianza = recompensa.alianza
+    fuente = datos.get('negocio_fuente', recompensa.negocio_fuente)
+    if fuente is None:
+        raise ErrorAlianza(
+            'Indica el negocio que aporta los puntos.',
+            codigo='negocio_fuente_invalido',
+        )
+    otro = _otro_participante(alianza, recompensa.negocio)
+    if otro is None or fuente.pk != otro.pk:
+        raise ErrorAlianza(
+            'El negocio que aporta los puntos debe ser el otro participante de la alianza.',
+            codigo='negocio_fuente_invalido',
+        )
+    if not fuente.status:
+        raise ErrorAlianza(
+            'El negocio que aporta los puntos debe estar activo.',
+            codigo='negocio_fuente_invalido',
+            status_code=409,
+        )
+    costo = datos.get('costo_desbloqueo', recompensa.costo_desbloqueo)
+    if costo is None or costo <= 0:
+        raise ErrorAlianza(
+            'El costo en puntos debe ser mayor que cero.',
+            codigo='configuracion_invalida',
+        )
+    _validar_tipo_descuento(
+        datos.get('tipo', recompensa.tipo),
+        datos.get('descuento', recompensa.descuento),
+    )
+    ambito = datos.get('ambito_canje', recompensa.ambito_canje)
+    if sucursales is None:
+        sucursales = (
+            list(recompensa.sucursales_autorizadas.all())
+            if ambito == 'seleccionadas'
+            else []
+        )
+    _validar_campos_beneficio(
+        alianza,
+        recompensa.negocio,
+        {
+            'frecuencia_obtencion': datos.get(
+                'frecuencia_obtencion', recompensa.frecuencia_obtencion,
+            ),
+            'maximo_por_cliente': datos.get(
+                'maximo_por_cliente', recompensa.maximo_por_cliente,
+            ),
+            'cantidad_disponible': datos.get(
+                'cantidad_disponible', recompensa.cantidad_disponible,
+            ),
+            'ambito_canje': ambito,
+            'campana_inicio': datos.get(
+                'campana_inicio', recompensa.campana_inicio,
+            ),
+            'campana_fin': datos.get(
+                'campana_fin', recompensa.campana_fin,
+            ),
+        },
+        sucursales,
+    )
+
+
 @transaction.atomic
 def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
-    """Edita un beneficio A con bloqueo, validación y evento de auditoría."""
+    """Edita un beneficio A/B con bloqueo, validación y evento de auditoría."""
     recompensa = models.Recompensa.objects.select_for_update(
         of=('self',),
     ).select_related(
         'negocio', 'negocio_fuente', 'alianza',
     ).filter(pk=recompensa_id).first()
-    if recompensa is None or recompensa.modalidad_alianza != 'visita':
+    if (
+        recompensa is None
+        or recompensa.modalidad_alianza not in ('visita', 'puntos')
+    ):
         raise ErrorAlianza(
             'El beneficio de alianza no existe.',
             codigo='recompensa_no_encontrada',
             status_code=404,
         )
     _validar_dueno(usuario, recompensa.negocio)
+    es_puntos = recompensa.modalidad_alianza == 'puntos'
 
     datos = dict(datos)
-    no_permitidos = set(datos) - CAMPOS_EDITABLES_RECOMPENSA_ALIANZA
+    permitidos = (
+        CAMPOS_EDITABLES_RECOMPENSA_ALIANZA_B
+        if es_puntos
+        else CAMPOS_EDITABLES_RECOMPENSA_ALIANZA
+    )
+    no_permitidos = set(datos) - permitidos
     if no_permitidos:
         raise ErrorAlianza(
             'Campos no editables: ' + ', '.join(sorted(no_permitidos)) + '.',
             codigo='campo_inmutable',
         )
+    if es_puntos and recompensa.aprobacion_fuente == 'aprobada':
+        inmutables = (
+            set(datos) & CAMPOS_INMUTABLES_RECOMPENSA_ALIANZA_B_APROBADA
+        )
+        if inmutables:
+            raise ErrorAlianza(
+                'Campos no editables tras la aprobación: '
+                + ', '.join(sorted(inmutables)) + '.',
+                codigo='campo_inmutable',
+            )
+    hubo_cambios = bool(datos)
 
     # La desactivación de seguridad se permite siempre, incluso con el flag
     # apagado, y es idempotente (no duplica el evento si ya estaba inactiva).
@@ -550,64 +730,71 @@ def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
     # exige la funcionalidad habilitada.
     if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
         raise ErrorAlianza(
-            'La modalidad de beneficios por visita no está habilitada.',
+            'La modalidad de beneficios por '
+            + ('puntos' if es_puntos else 'visita')
+            + ' no está habilitada.',
             codigo='funcionalidad_no_disponible',
             status_code=403,
         )
 
     alianza = recompensa.alianza
-    if 'frecuencia_obtencion' in datos and (
-        datos['frecuencia_obtencion'] not in dict(models.FRECUENCIAS_OBTENCION)
-    ):
-        raise ErrorAlianza(
-            'La frecuencia de obtención no es válida.',
-            codigo='configuracion_invalida',
-        )
-    if 'ambito_canje' in datos and (
-        datos['ambito_canje'] not in dict(models.AMBITOS_CANJE)
-    ):
-        raise ErrorAlianza(
-            'El ámbito de canje no es válido.',
-            codigo='configuracion_invalida',
-        )
-    maximo = datos.get('maximo_por_cliente')
-    if maximo is not None and maximo <= 0:
-        raise ErrorAlianza(
-            'El máximo por cliente debe ser mayor que cero.',
-            codigo='configuracion_invalida',
-        )
-    stock = datos.get('cantidad_disponible')
-    if stock is not None and stock < 0:
-        raise ErrorAlianza(
-            'Las existencias no pueden ser negativas.',
-            codigo='configuracion_invalida',
-        )
-
-    _validar_campana(alianza, {
-        'campana_inicio': datos.get('campana_inicio', recompensa.campana_inicio),
-        'campana_fin': datos.get('campana_fin', recompensa.campana_fin),
-    })
-
     sucursales = datos.pop('sucursales_autorizadas', None)
     if sucursales is not None:
         sucursales = list(sucursales)
-        _validar_sucursales_emisor(recompensa.negocio, sucursales)
-    ambito = datos.get('ambito_canje', recompensa.ambito_canje)
-    if ambito == 'seleccionadas':
-        efectivas = (
-            sucursales if sucursales is not None
-            else list(recompensa.sucursales_autorizadas.all())
-        )
-        if not efectivas:
+
+    if es_puntos:
+        _validar_edicion_beneficio_puntos(recompensa, datos, sucursales)
+    else:
+        if 'frecuencia_obtencion' in datos and (
+            datos['frecuencia_obtencion'] not in dict(models.FRECUENCIAS_OBTENCION)
+        ):
             raise ErrorAlianza(
-                'Selecciona al menos una sucursal autorizada.',
+                'La frecuencia de obtención no es válida.',
+                codigo='configuracion_invalida',
+            )
+        if 'ambito_canje' in datos and (
+            datos['ambito_canje'] not in dict(models.AMBITOS_CANJE)
+        ):
+            raise ErrorAlianza(
+                'El ámbito de canje no es válido.',
+                codigo='configuracion_invalida',
+            )
+        maximo = datos.get('maximo_por_cliente')
+        if maximo is not None and maximo <= 0:
+            raise ErrorAlianza(
+                'El máximo por cliente debe ser mayor que cero.',
+                codigo='configuracion_invalida',
+            )
+        stock = datos.get('cantidad_disponible')
+        if stock is not None and stock < 0:
+            raise ErrorAlianza(
+                'Las existencias no pueden ser negativas.',
+                codigo='configuracion_invalida',
+            )
+
+        _validar_campana(alianza, {
+            'campana_inicio': datos.get('campana_inicio', recompensa.campana_inicio),
+            'campana_fin': datos.get('campana_fin', recompensa.campana_fin),
+        })
+
+        if sucursales is not None:
+            _validar_sucursales_emisor(recompensa.negocio, sucursales)
+        ambito = datos.get('ambito_canje', recompensa.ambito_canje)
+        if ambito == 'seleccionadas':
+            efectivas = (
+                sucursales if sucursales is not None
+                else list(recompensa.sucursales_autorizadas.all())
+            )
+            if not efectivas:
+                raise ErrorAlianza(
+                    'Selecciona al menos una sucursal autorizada.',
+                    codigo='sucursal_invalida',
+                )
+        elif sucursales:
+            raise ErrorAlianza(
+                'Con ámbito de todas las sucursales no debes indicar sucursales autorizadas.',
                 codigo='sucursal_invalida',
             )
-    elif sucursales:
-        raise ErrorAlianza(
-            'Con ámbito de todas las sucursales no debes indicar sucursales autorizadas.',
-            codigo='sucursal_invalida',
-        )
 
     nuevo_status = datos.get('status', recompensa.status)
     estaba_activa = recompensa.status
@@ -618,6 +805,17 @@ def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
             excluir_ids=[recompensa.pk],
             accion='reactivar',
         )
+
+    # Una edición de un borrador rechazado o revocado exige nueva aprobación.
+    requiere_reaprobacion = (
+        es_puntos
+        and hubo_cambios
+        and recompensa.aprobacion_fuente in ('rechazada', 'revocada')
+    )
+    if requiere_reaprobacion:
+        datos['aprobacion_fuente'] = 'pendiente'
+        datos['aprobado_por'] = None
+        datos['fecha_aprobacion'] = None
 
     for campo, valor in datos.items():
         setattr(recompensa, campo, valor)
@@ -637,8 +835,123 @@ def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
         (
             f'Beneficio “{recompensa.titulo}” desactivado.'
             if desactivado
-            else f'Beneficio “{recompensa.titulo}” actualizado.'
+            else (
+                f'Beneficio “{recompensa.titulo}” actualizado; '
+                'requiere nueva aprobación.'
+                if requiere_reaprobacion
+                else f'Beneficio “{recompensa.titulo}” actualizado.'
+            )
         ),
+    )
+    return recompensa
+
+
+def _recompensa_puntos_bloqueada(recompensa_id):
+    recompensa = models.Recompensa.objects.select_for_update(
+        of=('self',),
+    ).select_related(
+        'negocio', 'negocio_fuente', 'alianza',
+    ).filter(pk=recompensa_id).first()
+    if recompensa is None or recompensa.modalidad_alianza != 'puntos':
+        raise ErrorAlianza(
+            'El beneficio de alianza no existe.',
+            codigo='recompensa_no_encontrada',
+            status_code=404,
+        )
+    return recompensa
+
+
+def _validar_dueno_fuente(usuario, recompensa):
+    fuente = recompensa.negocio_fuente
+    if fuente is None:
+        raise ErrorAlianza(
+            'El beneficio de alianza no tiene un negocio fuente configurado.',
+            codigo='configuracion_invalida',
+            status_code=409,
+        )
+    # Solo el dueño ACTIVO del negocio que aporta los puntos aprueba, rechaza
+    # o revoca. Ni el emisor ni el admin del sistema pasan por esta vía.
+    _validar_dueno(usuario, fuente)
+
+
+@transaction.atomic
+def aprobar_recompensa_alianza(*, usuario, recompensa_id, ahora=None):
+    """Aprueba un beneficio B pendiente; bloquea la misma fila que la compra."""
+    ahora = ahora or timezone.now()
+    recompensa = _recompensa_puntos_bloqueada(recompensa_id)
+    _validar_dueno_fuente(usuario, recompensa)
+    if recompensa.aprobacion_fuente != 'pendiente':
+        raise ErrorAlianza(
+            'Solo un beneficio pendiente puede aprobarse.',
+            codigo='aprobacion_invalida',
+            status_code=409,
+        )
+    recompensa.aprobacion_fuente = 'aprobada'
+    recompensa.aprobado_por = usuario
+    recompensa.fecha_aprobacion = ahora
+    recompensa.save(update_fields=[
+        'aprobacion_fuente', 'aprobado_por', 'fecha_aprobacion',
+    ])
+    _registrar_evento(
+        recompensa.alianza,
+        'beneficio_aprobado',
+        usuario,
+        f'Beneficio “{recompensa.titulo}” aprobado por {recompensa.negocio_fuente.nombre}.',
+    )
+    return recompensa
+
+
+@transaction.atomic
+def rechazar_recompensa_alianza(*, usuario, recompensa_id, ahora=None):
+    """Rechaza un beneficio B pendiente; los cupones emitidos no se tocan."""
+    ahora = ahora or timezone.now()
+    recompensa = _recompensa_puntos_bloqueada(recompensa_id)
+    _validar_dueno_fuente(usuario, recompensa)
+    if recompensa.aprobacion_fuente != 'pendiente':
+        raise ErrorAlianza(
+            'Solo un beneficio pendiente puede rechazarse.',
+            codigo='aprobacion_invalida',
+            status_code=409,
+        )
+    recompensa.aprobacion_fuente = 'rechazada'
+    recompensa.aprobado_por = None
+    recompensa.fecha_aprobacion = None
+    recompensa.save(update_fields=[
+        'aprobacion_fuente', 'aprobado_por', 'fecha_aprobacion',
+    ])
+    _registrar_evento(
+        recompensa.alianza,
+        'beneficio_rechazado',
+        usuario,
+        f'Beneficio “{recompensa.titulo}” rechazado por {recompensa.negocio_fuente.nombre}.',
+    )
+    return recompensa
+
+
+@transaction.atomic
+def revocar_recompensa_alianza(*, usuario, recompensa_id, ahora=None):
+    """Revoca un beneficio B aprobado y bloquea nuevas adquisiciones.
+
+    La revocación comparte el bloqueo de la recompensa con la adquisición, de
+    modo que ambas operaciones se serializan. Los cupones ya emitidos siguen
+    siendo canjeables: no se anulan ni se les devuelven puntos.
+    """
+    ahora = ahora or timezone.now()
+    recompensa = _recompensa_puntos_bloqueada(recompensa_id)
+    _validar_dueno_fuente(usuario, recompensa)
+    if recompensa.aprobacion_fuente != 'aprobada':
+        raise ErrorAlianza(
+            'Solo un beneficio aprobado puede revocarse.',
+            codigo='aprobacion_invalida',
+            status_code=409,
+        )
+    recompensa.aprobacion_fuente = 'revocada'
+    recompensa.save(update_fields=['aprobacion_fuente'])
+    _registrar_evento(
+        recompensa.alianza,
+        'beneficio_revocado',
+        usuario,
+        f'Beneficio “{recompensa.titulo}” revocado por {recompensa.negocio_fuente.nombre}.',
     )
     return recompensa
 

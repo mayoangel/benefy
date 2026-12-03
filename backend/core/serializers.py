@@ -959,6 +959,8 @@ class RecompensaAlianzaSerializer(serializers.ModelSerializer):
             "campana_inicio",
             "campana_fin",
             "aprobacion_fuente",
+            "aprobado_por",
+            "fecha_aprobacion",
         ]
 
 
@@ -1212,18 +1214,18 @@ class RecompensaAlianzaSerializerCreate(serializers.ModelSerializer):
 
     def validate(self, attrs):
         modalidad = attrs.get("modalidad_alianza")
-        if modalidad == "puntos":
+        if modalidad in ("visita", "puntos") and attrs.get("negocio_fuente") is None:
             raise serializers.ValidationError({
-                "modalidad_alianza": (
-                    "La modalidad de puntos se habilitará en una fase posterior."
+                "negocio_fuente": (
+                    "Indica el negocio que origina la visita o aporta los puntos."
                 )
             })
-        if modalidad == "visita" and attrs.get("negocio_fuente") is None:
+        if modalidad == "puntos" and not attrs.get("costo_desbloqueo"):
             raise serializers.ValidationError({
-                "negocio_fuente": "Indica el negocio que origina la visita."
+                "costo_desbloqueo": "El costo en puntos debe ser mayor que cero."
             })
         if (
-            modalidad == "visita"
+            modalidad in ("visita", "puntos")
             and attrs.get("ambito_canje", "todas") == "seleccionadas"
             and not attrs.get("sucursales_autorizadas")
         ):
@@ -1270,6 +1272,53 @@ class RecompensaAlianzaSerializerUpdate(serializers.ModelSerializer):
                 "El máximo por cliente debe ser mayor que cero."
             )
         return value
+
+
+class RecompensaAlianzaBSerializerUpdate(serializers.ModelSerializer):
+    """Edición de un beneficio B: economía editable antes de la aprobación."""
+
+    negocio_fuente = serializers.PrimaryKeyRelatedField(
+        queryset=models.Negocio.objects.all(), required=False, allow_null=True,
+    )
+    sucursales_autorizadas = serializers.PrimaryKeyRelatedField(
+        queryset=models.Sucursal.objects.all(), many=True, required=False,
+    )
+
+    class Meta:
+        model = models.Recompensa
+        fields = [
+            "titulo",
+            "descripcion",
+            "terminos_condiciones",
+            "frecuencia_obtencion",
+            "maximo_por_cliente",
+            "cantidad_disponible",
+            "campana_inicio",
+            "campana_fin",
+            "ambito_canje",
+            "sucursales_autorizadas",
+            "status",
+            "negocio_fuente",
+            "costo_desbloqueo",
+            "tipo",
+            "descuento",
+        ]
+
+    def validate_titulo(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("El título no puede estar vacío.")
+        return value
+
+    def validate_maximo_por_cliente(self, value):
+        if value is not None and value <= 0:
+            raise serializers.ValidationError(
+                "El máximo por cliente debe ser mayor que cero."
+            )
+        return value
+
+    def validate(self, attrs):
+        return validar_recompensa(attrs, self.instance)
 
 
 class RecompensaSerializerCreate(serializers.ModelSerializer):

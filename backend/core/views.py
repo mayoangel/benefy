@@ -389,18 +389,39 @@ class RecompensaUpdateAPIView(ResourceAccessMixin, generics.UpdateAPIView):
 
     def update(self, request, *args, **kwargs):
         instance = self.get_object()
-        if instance.modalidad_alianza == 'visita':
-            # Los beneficios A se editan con lock, validación y evento de alianza.
-            no_permitidos = (
-                set(request.data.keys())
-                - alianzas.CAMPOS_EDITABLES_RECOMPENSA_ALIANZA
+        if instance.modalidad_alianza in ('visita', 'puntos'):
+            # Los beneficios A/B se editan con lock, validación y evento de
+            # alianza. La modalidad B además congela la economía al aprobarse.
+            es_puntos = instance.modalidad_alianza == 'puntos'
+            permitidos = (
+                alianzas.CAMPOS_EDITABLES_RECOMPENSA_ALIANZA_B
+                if es_puntos
+                else alianzas.CAMPOS_EDITABLES_RECOMPENSA_ALIANZA
             )
+            no_permitidos = set(request.data.keys()) - permitidos
             if no_permitidos:
                 raise alianzas.ErrorAlianza(
                     'Campos no editables: ' + ', '.join(sorted(no_permitidos)) + '.',
                     codigo='campo_inmutable',
                 )
-            serializer = serializers.RecompensaAlianzaSerializerUpdate(
+            if (
+                es_puntos
+                and instance.aprobacion_fuente == 'aprobada'
+                and set(request.data.keys())
+                & alianzas.CAMPOS_INMUTABLES_RECOMPENSA_ALIANZA_B_APROBADA
+            ):
+                # El contrato debe ser estable aun si el valor enviado es
+                # inválido para el serializer; la economía ya está congelada.
+                raise alianzas.ErrorAlianza(
+                    'La economía del beneficio ya fue aprobada y no puede editarse.',
+                    codigo='campo_inmutable',
+                )
+            serializer_class = (
+                serializers.RecompensaAlianzaBSerializerUpdate
+                if es_puntos
+                else serializers.RecompensaAlianzaSerializerUpdate
+            )
+            serializer = serializer_class(
                 instance,
                 data=request.data,
                 partial=request.method == 'PATCH',
