@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 
 from core import models, permissions, serializers, throttling
 from core.access import ResourceAccessMixin, authorize_write, programar_limpieza_avatar
-from core.services import cuentas, supabase_storage
+from core.services import cuentas, notificaciones, supabase_storage
 from core.services.lealtad import cupones
 
 logger = logging.getLogger(__name__)
@@ -595,3 +595,57 @@ class NotificacionUpdateAPIView(ResourceAccessMixin, generics.UpdateAPIView):
 class NotificacionDeleteAPIView(ResourceAccessMixin, generics.DestroyAPIView):
     queryset = models.Notificacion.objects.all()
     serializer_class = serializers.NotificacionSerializerDelete
+
+
+class NotificacionDispositivoAPIView(APIView):
+    """Registra o elimina el token Expo del dispositivo autenticado."""
+
+    permission_classes = [permissions.PuedeConsumir]
+
+    def post(self, request):
+        serializer = serializers.DispositivoPushSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        token = serializer.validated_data['expo_push_token']
+        try:
+            models.DispositivoPush.objects.update_or_create(
+                expo_push_token=token,
+                defaults={'usuario': request.user},
+            )
+        except IntegrityError:
+            # Dos solicitudes simultáneas pueden insertar el mismo token. La
+            # fila ya existe; reasignarla es suficiente y evita un 500.
+            models.DispositivoPush.objects.filter(
+                expo_push_token=token,
+            ).update(usuario=request.user)
+        return Response({'registrado': True})
+
+    def delete(self, request):
+        serializer = serializers.DispositivoPushSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        token = serializer.validated_data['expo_push_token']
+        eliminado, _ = models.DispositivoPush.objects.filter(
+            usuario=request.user,
+            expo_push_token=token,
+        ).delete()
+        return Response({'eliminado': eliminado > 0})
+
+
+class NotificacionPruebaAPIView(APIView):
+    """Crea un aviso interno y lo envía a los dispositivos del usuario."""
+
+    permission_classes = [permissions.PuedeConsumir]
+    throttle_classes = [throttling.NotificacionPruebaThrottle]
+
+    def post(self, request):
+        notificacion = notificaciones.crear_notificacion(
+            request.user,
+            'sistema',
+            'Notificación de prueba',
+            'Este es un aviso de prueba de Benefy.',
+        )
+        if notificacion is None:
+            raise APIException(
+                'No se pudo crear la notificación de prueba.',
+                code='notificacion_prueba_fallida',
+            )
+        return Response(serializers.NotificacionSerializerList(notificacion).data)

@@ -6,7 +6,8 @@ de dominio. La entrada de URLs es `config/urls.py`.
 
 ## Funcionalidad
 
-- 123 rutas API: CRUD administrativo, identidad/contexto/onboarding, baja de cuenta, directorio móvil, lealtad, planes, operaciones, invitaciones, alianzas, facturación Stripe Sandbox y proxy de Benef AI.
+- 129 rutas API: CRUD administrativo, identidad/contexto/onboarding, baja de cuenta, directorio móvil, lealtad, planes, operaciones, invitaciones, alianzas, facturación Stripe Sandbox y proxy de Benef AI.
+- Registro de dispositivos Expo y envío push de avisos de visitas/cupones, con limpieza de tokens inválidos y `EXPO_ACCESS_TOKEN` opcional.
 - Verificación de sesiones Supabase Auth y permisos según usuario, negocio y sucursal.
 - Perfil propio editable con foto validada contra Supabase Storage y baja idempotente con anonimización y borrado de identidad Supabase.
 - Imágenes de logo y banner de negocio subidas a un bucket público de Supabase Storage desde el portal; el servidor valida formato y tamaño y conserva la service role.

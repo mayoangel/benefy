@@ -1226,3 +1226,21 @@ class Notificacion(models.Model):
             else self.fcm_token_destino or "sin destinatario"
         )
         return f"Push para {destinatario}: {self.titulo}"
+
+
+class DispositivoPush(models.Model):
+    """Token Expo de un dispositivo que aceptó recibir avisos."""
+
+    usuario = models.ForeignKey(
+        Usuario,
+        on_delete=models.CASCADE,
+        related_name='dispositivos_push',
+    )
+    expo_push_token = models.CharField(max_length=255, unique=True)
+    fecha_actualizacion = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-fecha_actualizacion', '-pk']
+
+    def __str__(self):
+        return f'Dispositivo push del usuario {self.usuario_id}'

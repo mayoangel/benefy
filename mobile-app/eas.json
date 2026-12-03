@@ -3,6 +3,11 @@
     "preview": {
       "distribution": "internal",
       "environment": "preview",
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://rmwwrgahhuztylqkduya.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_VXFw0y0T1l_H-tNUcdypWA_QKbPvWPk",
+        "EXPO_PUBLIC_API_URL": "https://api.benefy.tech/api"
+      },
       "android": {
         "buildType": "apk"
       }

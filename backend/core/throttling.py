@@ -32,6 +32,10 @@ class EliminacionCuentaThrottle(UserRateThrottle):
     scope = 'cuenta_eliminar'
 
 
+class NotificacionPruebaThrottle(UserRateThrottle):
+    scope = 'notificacion_prueba'
+
+
 class BenefAIChatThrottle(UserRateThrottle):
     scope = 'benef_ai_chat'
 

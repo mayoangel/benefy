@@ -838,8 +838,10 @@ en backend y Benef AI.
   porque un error puede dejar el servidor inaccesible.
 - El email ACME de Traefik es un placeholder de Hostinger y la imagen usa
   `traefik:latest` sin pinear. No toques el stack de Traefik en esta tarea.
-- Los endpoints de notificaciones push móviles no están implementados; quedan
-  fuera de alcance.
+- Los endpoints push móviles existen en el código, pero el backend desplegado
+  debe aplicar la migración `core.0024_dispositivo_push` y el proyecto EAS debe
+  tener la credencial FCM V1 configurada. Sin ambos pasos el registro de
+  dispositivos o la recepción de avisos no funcionarán.
 - HSTS está activo durante un año sin `includeSubDomains` ni `preload`. Las
   advertencias W005/W021 son deliberadas mientras no se controlen todos los
   subdominios.

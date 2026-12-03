@@ -150,6 +150,20 @@ class EliminacionCuentaTests(TestCase):
         self.assertIsNotNone(solicitud.supabase_eliminado_en)
         self.eliminar_avatar.assert_called_once()
 
+    @patch('core.services.cuentas.supabase_admin.eliminar_usuario', return_value=True)
+    def test_elimina_dispositivos_push(self, _):
+        models.DispositivoPush.objects.create(
+            usuario=self.user,
+            expo_push_token='ExponentPushToken[cuenta-eliminada]',
+        )
+
+        response = self.eliminar()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(models.DispositivoPush.objects.filter(
+            usuario=self.user,
+        ).exists())
+
     def test_confirmacion_incorrecta_no_modifica_nada(self):
         response = self.eliminar('borrar todo')
         self.assertEqual(response.status_code, 400)

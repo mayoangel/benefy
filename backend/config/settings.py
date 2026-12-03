@@ -260,6 +260,8 @@ CSRF_COOKIE_SECURE = _env_bool('CSRF_COOKIE_SECURE', IS_PRODUCTION)
 # Auth verifica tokens en Supabase; los permisos se resuelven con los datos de Django.
 SUPABASE_URL = os.getenv('SUPABASE_URL', '').rstrip('/')
 SUPABASE_PUBLISHABLE_KEY = os.getenv('SUPABASE_PUBLISHABLE_KEY', '')
+# Token opcional de Expo Push Service; no es necesario para el APK.
+EXPO_ACCESS_TOKEN = os.getenv('EXPO_ACCESS_TOKEN', '').strip()
 # Clave de servidor para Admin API y Storage. Nunca se expone al cliente.
 SUPABASE_SERVICE_ROLE_KEY = os.getenv('SUPABASE_SERVICE_ROLE_KEY', '').strip()
 
@@ -348,6 +350,7 @@ REST_FRAMEWORK = {
         'cupon_adquirir': os.getenv('THROTTLE_CUPON_ADQUIRIR', '30/min'),
         'cupon_canjear': os.getenv('THROTTLE_CUPON_CANJEAR', '30/min'),
         'cuenta_eliminar': os.getenv('THROTTLE_CUENTA_ELIMINAR', '5/hour'),
+        'notificacion_prueba': os.getenv('THROTTLE_NOTIFICACION_PRUEBA', '5/hour'),
         'benef_ai_chat': os.getenv('THROTTLE_BENEF_AI_CHAT', '20/hour'),
         'negocio_imagen_subida': os.getenv('THROTTLE_NEGOCIO_IMAGEN_SUBIDA', '20/hour'),
     },

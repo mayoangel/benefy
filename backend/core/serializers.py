@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -2141,6 +2142,17 @@ class PagoSerializerDelete(serializers.ModelSerializer):
         fields = "__all__"
 
 #Notificacion Serializers
+
+class DispositivoPushSerializer(serializers.Serializer):
+    expo_push_token = serializers.CharField(max_length=255, trim_whitespace=True)
+
+    def validate_expo_push_token(self, value):
+        if not re.fullmatch(r'(?:Exponent|Expo)PushToken\[[^\]\s]+\]', value):
+            raise serializers.ValidationError(
+                'El token de Expo Push no tiene un formato válido.'
+            )
+        return value
+
 
 #Create
 class NotificacionSerializerCreate(serializers.ModelSerializer):

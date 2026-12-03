@@ -43,8 +43,8 @@ export function CouponCatalogCard({ reward, balance, businessName, bannerUrl, wi
             <Text numberOfLines={2} style={styles.businessName}>En {businessName}</Text>
           </View>
           <View style={[styles.badge, available ? styles.availableBadge : styles.statusBadge]}>
-            {available && <MaterialIcons name="check-circle" size={14} color="#FFFFFF" />}
-            <Text style={[styles.badgeText, available && styles.whiteText]}>
+            {available && <MaterialIcons name="check-circle" size={14} color={colors.green} />}
+            <Text style={[styles.badgeText, available && styles.availableText]}>
               {available || status === 'Vencida' || status === 'Agotada' ? status : 'En progreso'}
             </Text>
           </View>
@@ -67,7 +67,7 @@ export function CouponCatalogCard({ reward, balance, businessName, bannerUrl, wi
           <View style={[styles.progressFill, { width: `${progress}%` }]} />
         </View>
         <View style={styles.action}>
-          <MaterialIcons name={available ? 'redeem' : 'info-outline'} size={19} color="#FFFFFF" />
+          <MaterialIcons name={available ? 'redeem' : 'info-outline'} size={19} color={colors.onPrimary} />
           <Text style={styles.actionText}>{available ? 'Obtener cupón' : 'Ver detalle'}</Text>
         </View>
       </View>
@@ -84,11 +84,11 @@ const useStyles = createThemedStyles(colors => StyleSheet.create({
   businessBadge: { flexShrink: 1, backgroundColor: colors.panel },
   businessName: { flexShrink: 1, color: colors.navy, fontSize: 12, fontWeight: '700' },
   statusBadge: { backgroundColor: colors.panel },
-  availableBadge: { backgroundColor: '#007D59' },
+  availableBadge: { backgroundColor: colors.positiveSurface },
+  availableText: { color: colors.green },
   badgeText: { color: colors.navy, fontSize: 12, fontWeight: '700' },
-  whiteText: { color: '#FFFFFF' },
-  price: { position: 'absolute', bottom: 10, right: 12, backgroundColor: '#142033', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
-  priceText: { color: '#FFFFFF', fontWeight: '800', fontSize: 16 },
+  price: { position: 'absolute', bottom: 10, right: 12, backgroundColor: colors.brand, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
+  priceText: { color: colors.onBrand, fontWeight: '800', fontSize: 16 },
   body: { flex: 1, padding: 16, gap: 8 },
   title: { color: colors.navy, fontSize: 19, fontWeight: '800' },
   copy: { color: colors.muted, fontSize: 13, lineHeight: 19, flexShrink: 1 },
@@ -98,6 +98,6 @@ const useStyles = createThemedStyles(colors => StyleSheet.create({
   balanceAvailable: { color: colors.green, backgroundColor: colors.positiveSurface },
   progress: { height: 8, borderRadius: 4, backgroundColor: colors.line, overflow: 'hidden', marginBottom: 4 },
   progressFill: { height: '100%', borderRadius: 4, backgroundColor: colors.green },
-  action: { minHeight: 44, borderRadius: 10, backgroundColor: '#0049C7', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 'auto', padding: 8 },
-  actionText: { color: '#FFFFFF', fontWeight: '800', textAlign: 'center', flexShrink: 1 },
+  action: { minHeight: 48, borderRadius: 12, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 'auto', padding: 8 },
+  actionText: { color: colors.onPrimary, fontWeight: '800', textAlign: 'center', flexShrink: 1 },
 }));

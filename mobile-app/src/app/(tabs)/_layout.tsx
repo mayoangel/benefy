@@ -25,6 +25,7 @@ export default function TabsLayout() {
     <Tabs backBehavior="history" screenOptions={{
       headerShown: false,
       animation: 'fade',
+      tabBarHideOnKeyboard: true,
       sceneStyle: { backgroundColor: colors.background },
       tabBarActiveTintColor: colors.green,
       tabBarInactiveTintColor: colors.inactive,
@@ -53,7 +54,7 @@ export default function TabsLayout() {
 }
 
 const useStyles = createThemedStyles(colors => StyleSheet.create({
-  bar: { backgroundColor: colors.panel, borderTopColor: colors.line, paddingTop: 7 },
+  bar: { backgroundColor: colors.panel, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingTop: 8 },
   label: { color: colors.inactive, textAlign: 'center', fontWeight: '600', fontSize: 11 },
   activeLabel: { color: colors.green, fontWeight: '800' },
   iconFrame: { width: 40, height: 28, alignItems: 'center', justifyContent: 'center' },
