@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 const biz=(id:number)=>({id,nombre:'Negocio '+id,status:true,zona_horaria:'America/Tijuana',plan:{codigo:'free',nombre:'Free'}});
 const ctx={usuario:{id:1},puede_portal:true,es_admin_sistema:false,negocios:[biz(1),biz(2)],sucursales:[{id:11,negocio:1,nombre:'Centro',status:true},{id:12,negocio:1,nombre:'Norte',status:true}],membresias:[1,2].map(id=>({id,negocio:biz(id),rol_comercio:'dueno',status:true,sucursal:null}))};
-const metrics=(id:number)=>({desde:'2026-11-01',hasta:'2026-11-17',alcance:'negocio',visitas_validas:id*100,clientes_unicos:10,puntos_otorgados:null,cupones_canjeados:2,top_recompensas:[]});
+const metrics=(id:number)=>({desde:'2026-11-01',hasta:'2026-11-17',alcance:'negocio',sucursales:[11,12],visitas_validas:id*100,visitas_por_dia:[],clientes_unicos:10,clientes_recurrentes:4,puntos_otorgados:null,puntos_consumidos:null,cupones_emitidos:null,cupones_canjeados:2,tarjetas_completadas:null,top_recompensas:[],periodo_anterior:{desde:'2026-10-01',hasta:'2026-10-31',visitas_validas:80,clientes_unicos:8,clientes_recurrentes:3,puntos_otorgados:null,puntos_consumidos:null,cupones_emitidos:null,cupones_canjeados:1,tarjetas_completadas:null}});
 const clients=(name:string)=>({count:45,page:1,page_size:20,results:[{id:1,nombre:name,apellido:'',correo:'audit@example.invalid',visitas:1,puntos:5,cupones:2,ultima_visita:null}]});
 async function abrirGrupo(page:Page,label:string){
  const boton=page.getByRole('button',{name:label,exact:true});
@@ -17,6 +17,9 @@ test.beforeEach(async({page})=>{
  if(u.pathname.endsWith('/perfil/'))body={id:1,correo:'owner@example.invalid'};
  if(u.pathname.endsWith('/contexto/'))body=ctx;
  if(u.pathname.endsWith('/metricas/'))body=metrics(id);
+ if(u.pathname.endsWith('/primeros-pasos/'))body={completadas:5,total:5,disponibles:5,porcentaje:100,tareas:[{clave:'informacion',completada:true,disponible:true},{clave:'sucursal',completada:true,disponible:true},{clave:'programa',completada:true,disponible:true},{clave:'recompensa',completada:true,disponible:true},{clave:'visita',completada:true,disponible:true}]};
+ if(u.pathname.endsWith('/actividad/'))body={count:0,results:[]};
+ if(u.pathname.endsWith('/negocio/detalle/1/'))body={id:1,nombre:'Negocio 1',descripcion:null,direccion:'Centro',telefono:null,correo:'owner@example.invalid',logo_url:null,banner_url:null,slug:'negocio-1',zona_horaria:'America/Tijuana',qr_uuid:'fixture-business-qr',status:true,categoria:1};
  if(u.pathname.endsWith('/plan/'))body={negocio:id,plan:{codigo:'free',nombre:'Free'},limites:Object.fromEntries(['sucursales','tarjetas_sellos','recompensas','supervisores','empleados','programas_puntos'].map(k=>[k,{uso:1,limite:3,disponible:2,excedido:false}])),excedentes:[],caracteristicas:{},caracteristicas_implementadas:[]};
  if(u.pathname.endsWith('/clientes/'))body=clients(u.searchParams.get('buscar')||'Initial');
  if(['/dinamicas/listar/','/recompensas/listar/','/sucursales/listar/','/usuarios-negocio/listar/'].some(p=>u.pathname.endsWith(p))||u.pathname.endsWith('/invitaciones/')||u.pathname.endsWith('/alianzas/')||u.pathname.endsWith('/alianzas/descubrir/'))body=[];
@@ -107,7 +110,7 @@ test('date changes do not reload plan and focus without permission changes does 
  await page.goto('/portal/negocio/1');await expect(page.locator('.portal-kpi strong').first()).toHaveText('100');
  const calls:string[]=[];page.on('request',r=>{if(r.url().includes('/api/'))calls.push(r.url());});
  const metricsDone=page.waitForResponse(r=>r.url().includes('/metricas/'));
- await page.getByLabel('Desde',{exact:true}).fill('2026-11-01');await metricsDone;
+ await page.getByLabel('Desde',{exact:true}).fill('2026-11-02');await metricsDone;
  expect(calls.filter(u=>u.includes('/plan/'))).toHaveLength(0);
  calls.length=0;
  const contextDone=page.waitForResponse(r=>r.url().includes('/mi/contexto/'));

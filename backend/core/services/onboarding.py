@@ -43,6 +43,7 @@ def _datos_metadata(identity):
         or metadata.get('nombre_completo')
         or metadata.get('nombre'),
     )
+    categoria_id = metadata.get('benefy_categoria_negocio_id')
 
     # Compatibilidad con registros creados antes de este cambio: el formulario
     # anterior guardaba ``negocio`` y ``nombre`` sin marca de tipo.
@@ -62,7 +63,35 @@ def _datos_metadata(identity):
             'El nombre del negocio o del responsable excede la longitud permitida.',
             status_code=400,
         )
-    return {'nombre_negocio': negocio, 'nombre_completo': nombre}
+    return {
+        'nombre_negocio': negocio,
+        'nombre_completo': nombre,
+        'categoria_id': categoria_id,
+    }
+
+
+def _categoria_registro(valor):
+    """Categoría elegida en el registro o el fallback histórico ``General``.
+
+    La categoría es un dato descriptivo del negocio: nunca concede permisos.
+    Si el ID falta, no es válido o la categoría ya no existe, se conserva el
+    comportamiento anterior para no bloquear un registro ya confirmado.
+    """
+    try:
+        categoria_id = int(valor)
+    except (TypeError, ValueError):
+        categoria_id = None
+    if categoria_id is not None:
+        categoria = models.CategoriaNegocio.objects.filter(pk=categoria_id).first()
+        if categoria is not None:
+            return categoria
+    categoria, _ = models.CategoriaNegocio.objects.get_or_create(
+        nombre='General',
+        defaults={
+            'descripcion': 'Categoría general para nuevos negocios.',
+        },
+    )
+    return categoria
 
 
 def _dividir_nombre(nombre_completo):
@@ -183,17 +212,11 @@ def completar_registro_comercial(identity):
         else:
             negocio = _negocio_por_correo(identity, usuario)
             if negocio is None:
-                categoria, _ = models.CategoriaNegocio.objects.get_or_create(
-                    nombre='General',
-                    defaults={
-                        'descripcion': 'Categoría general para nuevos negocios.',
-                    },
-                )
                 negocio = models.Negocio.objects.create(
                     nombre=datos['nombre_negocio'],
                     direccion='',
                     correo=identity.email,
-                    categoria=categoria,
+                    categoria=_categoria_registro(datos.get('categoria_id')),
                 )
 
         if not models.UsuarioNegocio.objects.filter(
@@ -233,3 +256,86 @@ def completar_registro_comercial(identity):
             registro=registro,
             ya_existia=False,
         )
+
+
+def _plan_permite(negocio, recurso):
+    """Disponibilidad de una tarea según el plan; un error de catálogo no bloquea."""
+    try:
+        limite = planes.limite(negocio, recurso)
+    except planes.ErrorConfiguracionPlan:
+        return True
+    return limite is None or limite > 0
+
+
+def progreso_primeros_pasos(negocio):
+    """Progreso real y de solo lectura para propietarios.
+
+    No escribe estado ni crea recursos. La categoría y los datos de contacto
+    se consultan del negocio; el resto se deriva de sus relaciones.
+    """
+    direccion = (negocio.direccion or '').strip()
+    telefono = (negocio.telefono or '').strip()
+    sucursal_activa = models.Sucursal.objects.filter(
+        negocio=negocio, status=True,
+    ).exists()
+    programa_activo = models.Dinamica.objects.filter(
+        negocio=negocio,
+        status=True,
+        tipo__in=('puntos', 'sellos'),
+    ).exists()
+    # La recompensa meta de una tarjeta de sellos también es un beneficio real:
+    # no obligamos a crear otra recompensa cuando el programa ya la incluye.
+    recompensa_activa = models.Recompensa.objects.filter(
+        negocio=negocio,
+        status=True,
+        alianza__isnull=True,
+    ).exists()
+    visita_valida = models.RegistroActividad.objects.filter(
+        negocio=negocio,
+        es_valida=True,
+        tipo='visita',
+    ).exists()
+
+    tareas = [
+        {
+            'clave': 'informacion',
+            'completada': bool(direccion and telefono),
+            'disponible': True,
+        },
+        {
+            'clave': 'sucursal',
+            'completada': sucursal_activa,
+            'disponible': _plan_permite(negocio, 'sucursales'),
+        },
+        {
+            'clave': 'programa',
+            'completada': programa_activo,
+            'disponible': (
+                _plan_permite(negocio, 'programas_puntos')
+                or _plan_permite(negocio, 'tarjetas_sellos')
+            ),
+        },
+        {
+            'clave': 'recompensa',
+            'completada': recompensa_activa,
+            'disponible': _plan_permite(negocio, 'recompensas'),
+        },
+        {
+            'clave': 'visita',
+            'completada': visita_valida,
+            'disponible': True,
+        },
+    ]
+    disponibles = [tarea for tarea in tareas if tarea['disponible']]
+    completadas = sum(1 for tarea in disponibles if tarea['completada'])
+    total_disponibles = len(disponibles)
+    return {
+        'completadas': completadas,
+        'total': len(tareas),
+        'disponibles': total_disponibles,
+        'porcentaje': (
+            round(completadas / total_disponibles * 100)
+            if total_disponibles else 0
+        ),
+        'tareas': tareas,
+    }

@@ -27,7 +27,9 @@ export async function installVisualFixture(page, options={}) {
   if(path.endsWith('/perfil/'))data=profile;
   else if(path.endsWith('/contexto/'))data=context;
   else if(path.endsWith('/plan/'))data=plan;
-  else if(path.endsWith('/metricas/'))data={desde:'2026-10-18',hasta:'2026-11-17',alcance:url.searchParams.has('sucursal')?'sucursal':'negocio',sucursales:[11,12],visitas_validas:1248,clientes_unicos:386,puntos_otorgados:12480,puntos_consumidos:8320,cupones_emitidos:74,cupones_canjeados:58,tarjetas_completadas:32,top_recompensas:[{titulo:'Caf\u00e9 de la casa',total:42},{titulo:'Pan dulce a elegir',total:23},{titulo:'20% en tu siguiente visita',total:9}]};
+  else if(path.endsWith('/metricas/'))data={desde:'2026-10-18',hasta:'2026-11-17',alcance:url.searchParams.has('sucursal')?'sucursal':'negocio',sucursales:[11,12],visitas_validas:1248,visitas_por_dia:[],clientes_unicos:386,clientes_recurrentes:212,puntos_otorgados:12480,puntos_consumidos:8320,cupones_emitidos:74,cupones_canjeados:58,tarjetas_completadas:32,top_recompensas:[{titulo:'Caf\u00e9 de la casa',total:42},{titulo:'Pan dulce a elegir',total:23},{titulo:'20% en tu siguiente visita',total:9}],periodo_anterior:{desde:'2026-09-18',hasta:'2026-10-17',visitas_validas:1080,clientes_unicos:340,clientes_recurrentes:180,puntos_otorgados:10000,puntos_consumidos:7000,cupones_emitidos:60,cupones_canjeados:44,tarjetas_completadas:25}};
+  else if(path.endsWith('/actividad/'))data={count:0,results:[]};
+  else if(path.endsWith('/primeros-pasos/'))data=options.onboarding??{completadas:5,total:5,disponibles:5,porcentaje:100,tareas:[{clave:'informacion',completada:true,disponible:true},{clave:'sucursal',completada:true,disponible:true},{clave:'programa',completada:true,disponible:true},{clave:'recompensa',completada:true,disponible:true},{clave:'visita',completada:true,disponible:true}]};
   else if(path.endsWith('/clientes/'))data={count:45,page:Number(url.searchParams.get('page')||1),page_size:20,results:options.empty?[]:people.filter(p=>(p.nombre+' '+p.correo).toLowerCase().includes((url.searchParams.get('buscar')||'').toLowerCase()))};
   else if(path.endsWith('/visitas/'))data={count:45,next:null,previous:null,results:options.empty?[]:visits};
   else if(path.endsWith('/canjes/'))data={count:45,next:null,previous:null,results:options.empty?[]:redemptions};
@@ -48,6 +50,7 @@ export async function installVisualFixture(page, options={}) {
   else if(path.includes('/invitaciones/')&&path.endsWith('/revocar/')){data=invitations.find(i=>path.includes('/'+i.token+'/'));data.estado='revocada';}
   else if(path.endsWith('/negocios/listar/'))data=[business];
   else if(path.endsWith('/usuarios/listar/'))data=[profile];
+  else if(path.endsWith('/categorias-negocio/publicas/'))data=[{id:1,nombre:'Cafeter\u00eda'},{id:2,nombre:'Panader\u00eda'}];
   else if(path.endsWith('/categorias-negocio/listar/'))data=[{id:1,nombre:'Cafeter\u00eda'}];
   else if(method!=='GET')data={id:900,...payload};
   else throw Error('Unmapped fixture: '+path);

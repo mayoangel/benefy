@@ -29,6 +29,19 @@ vi.mock('../../lib/api', () => ({
     getBusinessVisits: vi.fn(),
     getBusinessDetail: vi.fn(),
     getAlliances: vi.fn(),
+    getOnboardingProgress: vi.fn().mockResolvedValue({
+      completadas: 5,
+      total: 5,
+      disponibles: 5,
+      porcentaje: 100,
+      tareas: [
+        { clave: 'informacion', completada: true, disponible: true },
+        { clave: 'sucursal', completada: true, disponible: true },
+        { clave: 'programa', completada: true, disponible: true },
+        { clave: 'recompensa', completada: true, disponible: true },
+        { clave: 'visita', completada: true, disponible: true },
+      ],
+    }),
   },
 }));
 vi.mock('../components/BusinessCharts', () => ({

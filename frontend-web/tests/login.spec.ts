@@ -28,7 +28,10 @@ async function fixture(page:any,handle:any){
   if(url.pathname.endsWith('/perfil/')){await route.fulfill({json:profile});return;}
   if(url.pathname.endsWith('/contexto/')){await route.fulfill({json:context});return;}
   if(url.pathname.endsWith('/plan/')){await route.fulfill({json:{negocio:1,plan:business.plan,limites:{},excedentes:[],caracteristicas:{},caracteristicas_implementadas:[]}});return;}
-  if(url.pathname.endsWith('/metricas/')){await route.fulfill({json:{desde:'2026-11-01',hasta:'2026-11-17',alcance:'negocio',visitas_validas:100,clientes_unicos:10,puntos_otorgados:null,cupones_canjeados:2,top_recompensas:[]}});return;}
+  if(url.pathname.endsWith('/negocio/detalle/1/')){await route.fulfill({json:{...business,descripcion:null,direccion:'Centro',telefono:null,correo:'owner@example.invalid',logo_url:null,banner_url:null,qr_uuid:'fixture-business-qr',categoria:1}});return;}
+  if(url.pathname.endsWith('/primeros-pasos/')){await route.fulfill({json:{completadas:5,total:5,disponibles:5,porcentaje:100,tareas:[{clave:'informacion',completada:true,disponible:true},{clave:'sucursal',completada:true,disponible:true},{clave:'programa',completada:true,disponible:true},{clave:'recompensa',completada:true,disponible:true},{clave:'visita',completada:true,disponible:true}]}});return;}
+  if(url.pathname.endsWith('/metricas/')){await route.fulfill({json:{desde:'2026-11-01',hasta:'2026-11-17',alcance:'negocio',visitas_validas:100,visitas_por_dia:[],clientes_unicos:10,clientes_recurrentes:4,puntos_otorgados:null,puntos_consumidos:null,cupones_emitidos:null,cupones_canjeados:2,tarjetas_completadas:null,top_recompensas:[],periodo_anterior:{desde:'2026-10-01',hasta:'2026-10-31',visitas_validas:80,clientes_unicos:8,clientes_recurrentes:3,puntos_otorgados:null,puntos_consumidos:null,cupones_emitidos:null,cupones_canjeados:1,tarjetas_completadas:null}}});return;}
+  if(url.pathname.endsWith('/actividad/')){await route.fulfill({json:{count:0,results:[]}});return;}
   if(url.pathname.endsWith('/visitas/')){await route.fulfill({json:{count:0,next:null,previous:null,results:[]}});return;}
   if(url.pathname.endsWith('/alianzas/')){await route.fulfill({json:[]});return;}
   throw Error('Unexpected request '+url.pathname);
