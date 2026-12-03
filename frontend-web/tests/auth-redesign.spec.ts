@@ -208,6 +208,39 @@ test('registro: bloquea envíos duplicados mientras crea la cuenta', async ({ pa
   await expect(page.getByRole('heading', { name: 'Verifica tu correo' })).toBeVisible();
 });
 
+test('registro: un correo existente no simula el envío de un código', async ({ page }) => {
+  await asSignedOut(page);
+  await mockCategories(page);
+  await page.route('**/__test-auth/signup', (route) => route.fulfill({
+    json: {
+      data: {
+        user: {
+          id: 'existing',
+          email: 'ana@example.invalid',
+          email_confirmed_at: '2026-01-01T00:00:00Z',
+          identities: [],
+        },
+        session: null,
+      },
+      error: null,
+    },
+  }));
+
+  await page.goto('/registro');
+  await fillAccount(page);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page.locator('#register-business').fill('Café Nómada');
+  await page.getByRole('radio', { name: 'Cafetería' }).check();
+  await page.getByRole('button', { name: 'Crear cuenta' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Este correo ya tiene una cuenta' })).toBeVisible();
+  await expect(page.getByText(/ya está registrado/i)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Iniciar sesión', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Recuperar contraseña' })).toBeVisible();
+  await expect(page.locator('#register-code')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Verifica tu correo' })).toHaveCount(0);
+});
+
 test('registro: código inválido y verificación OTP exitosa', async ({ page }) => {
   await asSignedOut(page);
   await mockCategories(page);

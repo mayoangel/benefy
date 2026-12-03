@@ -94,6 +94,8 @@ navegación; Django vuelve a validar cada petición.
 2. La verificación web usa el código OTP de 6 dígitos de Supabase como método
    principal (`verifyOtp`, tipo `signup`) y conserva `emailRedirectTo` para los
    enlaces de confirmación que ya existan. El código no se guarda en el cliente.
+   Si Supabase indica que el correo ya tiene una cuenta, el registro no promete
+   un código nuevo y ofrece iniciar sesión o recuperar la contraseña.
 3. Tras confirmar el correo e iniciar sesión, `AuthProvider` detecta la falta de
    perfil o membresías y llama a `POST /api/v1/onboarding/comercial/`.
 4. Django crea o recupera perfil, negocio, membresía `dueno` y plan Free en una

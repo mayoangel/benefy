@@ -732,6 +732,10 @@
   margin: 0;
 }
 
+.auth-status-body p + p {
+  margin-top: 8px;
+}
+
 .auth-status-body strong {
   color: var(--auth-ink);
   font-weight: 650;

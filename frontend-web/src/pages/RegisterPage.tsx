@@ -98,6 +98,9 @@ export default function RegisterPage() {
   const loginPath = nextInvitacion
     ? `/login?next=${encodeURIComponent(nextInvitacion)}`
     : '/login';
+  const recoveryPath = nextInvitacion
+    ? `/recuperar?next=${encodeURIComponent(nextInvitacion)}`
+    : '/recuperar';
 
   const [step, setStep] = useState<Step>('cuenta');
   const [fullName, setFullName] = useState('');
@@ -120,6 +123,7 @@ export default function RegisterPage() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [checkingSession, setCheckingSession] = useState(false);
+  const [existingAccount, setExistingAccount] = useState(false);
 
   const submitLock = useRef(false);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -343,13 +347,15 @@ export default function RegisterPage() {
         return;
       }
 
+      const correoExistente = data.user?.identities?.length === 0
+        || Boolean(data.user?.email_confirmed_at);
+      if (correoExistente) {
+        setExistingAccount(true);
+        return;
+      }
+
       setStep('verificacion');
       setResendSeconds(60);
-      if (data.user?.identities?.length === 0) {
-        setStatusMessage(
-          'Si ya tienes una cuenta, inicia sesión. Si no, revisa el correo que enviamos.',
-        );
-      }
     } catch (err) {
       setAlert(authErrorMessage(err, 'signup'));
     } finally {
@@ -438,12 +444,57 @@ export default function RegisterPage() {
     }
   }
 
+  function usarOtroCorreo() {
+    setExistingAccount(false);
+    setStep('cuenta');
+    setEmail('');
+    setPassword('');
+    setAlert(null);
+    setStatusMessage(null);
+    window.setTimeout(() => emailRef.current?.focus(), 0);
+  }
+
   const footer = (
     <>
       ¿Ya tienes cuenta?{' '}
       <Link to={loginPath}>Inicia sesión</Link>
     </>
   );
+
+  if (existingAccount) {
+    return (
+      <AuthLayout>
+        <AuthPanel
+          title="Este correo ya tiene una cuenta"
+          description="No creamos una cuenta nueva ni enviamos un código adicional."
+          footer={(
+            <button className="auth-link" type="button" onClick={usarOtroCorreo}>
+              Usar otro correo
+            </button>
+          )}
+        >
+          <AuthStatus tone="info" title="Ese correo ya está registrado">
+            <p>
+              La cuenta <strong>{pendingEmail}</strong> ya existe. Inicia sesión con tu
+              contraseña o recupera tu acceso.
+            </p>
+            <p>
+              Si todavía no confirmaste el correo, revisa el mensaje de verificación
+              original. No enviamos un código nuevo para evitar crear una cuenta duplicada.
+            </p>
+            <div className="auth-status-actions">
+              <Link className="auth-submit" to={loginPath}>
+                Iniciar sesión
+              </Link>
+              <Link className="auth-secondary" to={recoveryPath}>
+                Recuperar contraseña
+              </Link>
+            </div>
+          </AuthStatus>
+        </AuthPanel>
+      </AuthLayout>
+    );
+  }
 
   if (step === 'verificacion') {
     return (
