@@ -1,8 +1,8 @@
 import { createThemedStyles, useBenefyTheme } from '../theme';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter, useSegments } from 'expo-router';
-import { type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewProps } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useWideLayout } from '../components/responsive';
 
@@ -93,14 +93,35 @@ export function Choice<T extends string>({ values, value, onChange }: {
 }
 
 export function Notice({ title, message, retry }: { title: string; message?: string; retry?: () => void }) {
-  return <Card><Heading>{title}</Heading>{message && <Copy>{message}</Copy>}
-    {retry && <Button label="Reintentar" onPress={retry} />}</Card>;
+  const { colors } = useBenefyTheme();
+  const styles = useUiStyles();
+  return <Card>
+    <View style={styles.noticeRow}>
+      <View style={styles.noticeIcon}>
+        <MaterialIcons name="info-outline" size={20} color={colors.navy} />
+      </View>
+      <View style={styles.flex}>
+        <Heading>{title}</Heading>
+        {message && <Copy>{message}</Copy>}
+      </View>
+    </View>
+    {retry && <Button label="Reintentar" onPress={retry} />}
+  </Card>;
 }
 
 export function Skeleton() {
   const styles = useUiStyles();
+  const [opacity] = useState(() => new Animated.Value(0.6));
+  useEffect(() => {
+    const pulse = Animated.loop(Animated.sequence([
+      Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 0.6, duration: 700, useNativeDriver: true }),
+    ]));
+    pulse.start();
+    return () => pulse.stop();
+  }, [opacity]);
   return <View accessibilityLabel="Cargando" accessibilityState={{ busy: true }} style={styles.skeletons}>
-    {[1, 2, 3].map(item => <View key={item} style={styles.skeleton} />)}
+    {[1, 2, 3].map(item => <Animated.View key={item} style={[styles.skeleton, { opacity }]} />)}
   </View>;
 }
 
@@ -125,6 +146,9 @@ export const useUiStyles = createThemedStyles(colors => StyleSheet.create({
   quiet: { backgroundColor: colors.subtle },
   danger: { backgroundColor: colors.danger },
   dim: { opacity: 0.55 },
+  noticeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  noticeIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: colors.subtle,
+    alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: colors.onPrimary, fontSize: 15, fontWeight: '800', textAlign: 'center' },
   dangerText: { color: colors.onDanger },
   quietText: { color: colors.navy, fontSize: 15, fontWeight: '800' },
