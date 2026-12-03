@@ -7,17 +7,20 @@ snapshots de canje, catálogo, CRUD de beneficios y contrato de cupones.
 import threading
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from unittest import skipUnless
+from unittest.mock import patch
 from uuid import uuid4
 
-from django.db import connection, connections
+from django.db import IntegrityError, connection, connections
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core import models
+from core.serializers_lealtad import RecompensaAliadaSerializer
 from core.services.lealtad import alianzas as alianzas_lealtad
 from core.services.lealtad import cupones, visitas
 from core.services.lealtad.errores import (
+    NegocioInactivo,
     SucursalInactiva,
     SucursalNoAutorizada,
     SucursalRequerida,
@@ -313,6 +316,19 @@ class ElegibilidadTests(BaseAlianzaATests):
         cupon = models.CuponUsuario.objects.get(recompensa=beneficio)
         self.assertNotEqual(cupon.visita_origen_id, visita_ajena.pk)
 
+    def test_rechaza_beneficio_cuya_fuente_no_participa_en_la_alianza(self):
+        tercero = crear_negocio('Tercero de la alianza')
+        alianza_ajena = crear_alianza(self.emisor, tercero)
+        beneficio = crear_beneficio(
+            alianza_ajena,
+            self.emisor,
+            self.fuente,
+        )
+        self.assertEqual(self.emitir(beneficio), [])
+        self.assertFalse(models.CuponUsuario.objects.filter(
+            recompensa=beneficio,
+        ).exists())
+
     def test_visita_anulada_no_emite(self):
         beneficio = crear_beneficio(self.alianza, self.emisor, self.fuente)
         visita = crear_visita(self.consumer, self.fuente)
@@ -474,6 +490,95 @@ class FrecuenciaTests(BaseAlianzaATests):
             recompensa=beneficio,
         ).count(), 2)
 
+    def test_emision_vencida_o_anulada_sigue_contando_para_unica(self):
+        for indice, estado in enumerate(('vencido', 'anulado')):
+            with self.subTest(estado=estado):
+                beneficio = crear_beneficio(
+                    self.alianza,
+                    self.emisor,
+                    self.fuente,
+                    frecuencia_obtencion='unica',
+                )
+                primera = self.emitir(
+                    beneficio,
+                    fecha=date(2026, 9, 1) + timedelta(days=indice * 3),
+                )
+                self.assertEqual(len(primera), 1)
+                cupon = primera[0]
+                cupon.status = estado
+                cupon.save(update_fields=['status'])
+                self.assertEqual(
+                    self.emitir(
+                        beneficio,
+                        fecha=date(2026, 9, 2) + timedelta(days=indice * 3),
+                    ),
+                    [],
+                )
+                self.assertEqual(models.CuponUsuario.objects.filter(
+                    recompensa=beneficio,
+                ).count(), 1)
+
+    def test_mensual_maneja_febrero_bisiesto(self):
+        negocio = crear_negocio('Fuente bisiesto', zona_horaria='America/Tijuana')
+        emisor = crear_negocio('Emisor bisiesto', zona_horaria='America/Tijuana')
+        alianza = crear_alianza(
+            negocio,
+            emisor,
+            inicio=datetime(2020, 1, 1, tzinfo=dt_timezone.utc),
+            fin=datetime(2030, 1, 1, tzinfo=dt_timezone.utc),
+        )
+        beneficio = crear_beneficio(
+            alianza, emisor, negocio, frecuencia_obtencion='mensual',
+        )
+        # 2028 es bisiesto; la zona es PST (UTC-8) en febrero.
+        primero_febrero = datetime(2028, 2, 1, 8, 30, tzinfo=dt_timezone.utc)
+        ultimo_febrero = datetime(2028, 3, 1, 7, 30, tzinfo=dt_timezone.utc)
+        primero_marzo = datetime(2028, 3, 1, 8, 30, tzinfo=dt_timezone.utc)
+
+        def emitir_en(cuando, fecha):
+            visita = crear_visita(self.consumer, negocio, cuando=cuando, fecha=fecha)
+            return alianzas_lealtad.emitir_beneficios_alianza(
+                usuario=self.consumer, visita=visita, ahora=cuando,
+            )
+
+        primera = emitir_en(primero_febrero, date(2028, 2, 1))
+        self.assertEqual(len(primera), 1)
+        fijar_emision(primera[0], primero_febrero)
+        self.assertEqual(
+            emitir_en(ultimo_febrero, date(2028, 2, 29)), [],
+        )
+        self.assertEqual(
+            len(emitir_en(primero_marzo, date(2028, 3, 1))), 1,
+        )
+
+    def test_mensual_maneja_fin_de_mes_de_treinta_y_un_dias(self):
+        negocio = crear_negocio('Fuente julio', zona_horaria='America/Tijuana')
+        emisor = crear_negocio('Emisor julio', zona_horaria='America/Tijuana')
+        alianza = crear_alianza(
+            negocio,
+            emisor,
+            inicio=datetime(2020, 1, 1, tzinfo=dt_timezone.utc),
+            fin=datetime(2030, 1, 1, tzinfo=dt_timezone.utc),
+        )
+        beneficio = crear_beneficio(
+            alianza, emisor, negocio, frecuencia_obtencion='mensual',
+        )
+        # Julio en Tijuana es PDT (UTC-7).
+        ultimo_julio = datetime(2026, 8, 1, 6, 30, tzinfo=dt_timezone.utc)
+        primero_agosto = datetime(2026, 8, 1, 7, 30, tzinfo=dt_timezone.utc)
+
+        def emitir_en(cuando, fecha):
+            visita = crear_visita(self.consumer, negocio, cuando=cuando, fecha=fecha)
+            return alianzas_lealtad.emitir_beneficios_alianza(
+                usuario=self.consumer, visita=visita, ahora=cuando,
+            )
+
+        primera = emitir_en(ultimo_julio, date(2026, 7, 31))
+        self.assertEqual(len(primera), 1)
+        fijar_emision(primera[0], ultimo_julio)
+        segunda = emitir_en(primero_agosto, date(2026, 8, 1))
+        self.assertEqual(len(segunda), 1)
+
 
 class FanOutTests(BaseAlianzaATests):
     def test_fan_out_entre_alianzas_y_aislamiento_de_fallos(self):
@@ -519,6 +624,61 @@ class FanOutTests(BaseAlianzaATests):
         self.assertEqual(
             models.MovimientoPuntos.objects.filter(tipo='otorgado').count(), 1,
         )
+
+    def test_recompensa_eliminada_entre_candidatos_y_bloqueo_no_rompe_visita(self):
+        beneficio = crear_beneficio(self.alianza, self.emisor, self.fuente)
+        crear_dinamica_puntos(self.fuente, puntos=10)
+        crear_tarjeta(self.fuente, meta=3)
+        beneficio_pk = beneficio.pk
+        beneficio.delete()
+        with patch(
+            'core.services.lealtad.alianzas._recompensas_candidatas',
+            return_value=[beneficio_pk],
+        ):
+            resultado = visitas.registrar_visita(
+                usuario=self.consumer,
+                qr_uuid=self.fuente.qr_uuid,
+                ahora=timezone.now(),
+            )
+        self.assertFalse(resultado['already_registered'])
+        self.assertEqual(resultado['puntos_otorgados'], 10)
+        self.assertEqual(len(resultado['tarjetas']), 1)
+        self.assertTrue(models.RegistroActividad.objects.filter(
+            usuario=self.consumer, negocio=self.fuente, tipo='visita',
+        ).exists())
+        self.assertEqual(models.SaldoPuntos.objects.get().saldo_actual, 10)
+        self.assertFalse(models.CuponUsuario.objects.exists())
+
+    def test_integrity_error_en_un_beneficio_conserva_visita_puntos_y_sellos(self):
+        beneficio = crear_beneficio(
+            self.alianza,
+            self.emisor,
+            self.fuente,
+            cantidad_disponible=3,
+        )
+        crear_dinamica_puntos(self.fuente, puntos=10)
+        crear_tarjeta(self.fuente, meta=3)
+        with patch(
+            'core.services.lealtad.alianzas.models.CuponUsuario.objects.create',
+            side_effect=IntegrityError('duplicado simulado'),
+        ):
+            resultado = visitas.registrar_visita(
+                usuario=self.consumer,
+                qr_uuid=self.fuente.qr_uuid,
+                ahora=timezone.now(),
+            )
+        self.assertFalse(resultado['already_registered'])
+        self.assertEqual(resultado['puntos_otorgados'], 10)
+        self.assertEqual(len(resultado['tarjetas']), 1)
+        self.assertTrue(models.RegistroActividad.objects.filter(
+            usuario=self.consumer, negocio=self.fuente, tipo='visita',
+        ).exists())
+        self.assertEqual(models.SaldoPuntos.objects.get().saldo_actual, 10)
+        self.assertFalse(models.CuponUsuario.objects.filter(
+            recompensa=beneficio,
+        ).exists())
+        beneficio.refresh_from_db()
+        self.assertEqual(beneficio.cantidad_disponible, 3)
 
 
 class DuplicadosTests(BaseAlianzaATests):
@@ -629,6 +789,37 @@ class ConcurrenciaATests(TransactionTestCase):
         ).count(), 1)
         beneficio.refresh_from_db()
         self.assertEqual(beneficio.cantidad_disponible, 4)
+
+    def test_frecuencia_unica_concurrente_entre_visitas_distintas_emite_uno(self):
+        beneficio = crear_beneficio(
+            self.alianza,
+            self.emisor,
+            self.fuente,
+            frecuencia_obtencion='unica',
+        )
+        visitas_ = [
+            crear_visita(
+                self.consumer,
+                self.fuente,
+                fecha=date(2026, 8, 1) + timedelta(days=indice),
+            )
+            for indice in range(2)
+        ]
+        ahora = timezone.now()
+
+        def emitir(indice):
+            return alianzas_lealtad.emitir_beneficios_alianza(
+                usuario=self.consumer,
+                visita=visitas_[indice],
+                ahora=ahora,
+            )
+
+        resultados, errores = ejecutar_en_hilos(emitir)
+        self.assertEqual(errores, [])
+        self.assertEqual(sum(len(emitidos) for emitidos in resultados), 1)
+        self.assertEqual(models.CuponUsuario.objects.filter(
+            recompensa=beneficio,
+        ).count(), 1)
 
 
 class SnapshotCanjeTests(BaseAlianzaATests):
@@ -764,6 +955,54 @@ class SnapshotCanjeTests(BaseAlianzaATests):
         self.assertIsNone(canje.sucursal_id)
         self.assertEqual(cupon.status, 'canjeado')
 
+    def test_canje_tras_desactivar_beneficio_o_finalizar_alianza(self):
+        cupones_emitidos = []
+        beneficios = []
+        for indice in range(3):
+            beneficio = crear_beneficio(
+                self.alianza,
+                self.emisor,
+                self.fuente,
+                frecuencia_obtencion='unica',
+            )
+            beneficios.append(beneficio)
+            emitidos = self.emitir(
+                beneficio,
+                fecha=date(2026, 10, 1) + timedelta(days=indice),
+            )
+            self.assertEqual(len(emitidos), 1)
+            cupones_emitidos.append(emitidos[0])
+
+        # Desactivar el beneficio no invalida cupones ya emitidos.
+        beneficios[0].status = False
+        beneficios[0].save(update_fields=['status'])
+        canje, cupon = cupones.canjear_cupon(
+            usuario=self.consumer,
+            cupon_uuid=cupones_emitidos[0].uuid,
+        )
+        self.assertIsNotNone(canje.pk)
+        self.assertEqual(cupon.status, 'canjeado')
+
+        # Finalizar la alianza tampoco invalida cupones ya emitidos.
+        self.alianza.status = 'finalizada'
+        self.alianza.save(update_fields=['status'])
+        canje, cupon = cupones.canjear_cupon(
+            usuario=self.consumer,
+            cupon_uuid=cupones_emitidos[1].uuid,
+        )
+        self.assertIsNotNone(canje.pk)
+        self.assertEqual(cupon.status, 'canjeado')
+
+        # Un emisor inactivo sí bloquea el canje.
+        self.emisor.status = False
+        self.emisor.save(update_fields=['status'])
+        with self.assertRaises(NegocioInactivo):
+            cupones.canjear_cupon(
+                usuario=self.consumer,
+                cupon_uuid=cupones_emitidos[2].uuid,
+            )
+        self.assertEqual(models.Canje.objects.count(), 2)
+
 
 @override_settings(BENEFY_ALIANZAS_AB=True)
 class CatalogoAliadoTests(BaseAlianzaATests):
@@ -878,6 +1117,26 @@ class CatalogoAliadoTests(BaseAlianzaATests):
             [sucursal['id'] for sucursal in fila['sucursales_autorizadas']],
         )
 
+    def test_catalogo_omite_beneficio_con_fecha_expiracion_vencida(self):
+        ahora = timezone.now()
+        vencido = crear_beneficio(
+            self.alianza,
+            self.emisor,
+            self.fuente,
+            vigencia_dias=None,
+            fecha_expiracion=ahora - timedelta(days=1),
+        )
+        vigente = crear_beneficio(self.alianza, self.emisor, self.fuente)
+        response = self.client.get(
+            f'/api/v1/negocios/{self.fuente.pk}/catalogo/',
+        )
+        self.assertEqual(response.status_code, 200)
+        ids = [fila['id'] for fila in response.data['recompensas_aliadas']]
+        self.assertNotIn(vencido.pk, ids)
+        self.assertIn(vigente.pk, ids)
+        estado = RecompensaAliadaSerializer(vencido).data['estado_disponibilidad']
+        self.assertEqual(estado, 'vencido')
+
 
 @override_settings(BENEFY_ALIANZAS_AB=True)
 class CrudBeneficioATests(BaseAlianzaATests):
@@ -969,6 +1228,155 @@ class CrudBeneficioATests(BaseAlianzaATests):
             response = self.crear()
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.data['codigo'], 'funcionalidad_no_disponible')
+
+    def test_flag_apagado_bloquea_edicion_y_reactivacion_pero_permite_desactivar(self):
+        creada = self.crear()
+        self.assertEqual(creada.status_code, 201, creada.data)
+        recompensa_id = creada.data['id']
+        self.client.force_authenticate(self.owner_emisor)
+
+        with override_settings(BENEFY_ALIANZAS_AB=False):
+            response = self.client.patch(
+                f'/api/v1/recompensa/actualizar/{recompensa_id}/',
+                {'titulo': 'Intento con flag apagado'},
+                format='json',
+            )
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.data['codigo'], 'funcionalidad_no_disponible')
+
+            desactivada = self.client.patch(
+                f'/api/v1/recompensa/actualizar/{recompensa_id}/',
+                {'status': False},
+                format='json',
+            )
+            self.assertEqual(desactivada.status_code, 200, desactivada.data)
+            self.assertFalse(desactivada.data['status'])
+            self.assertTrue(models.EventoAlianza.objects.filter(
+                accion='beneficio_desactivado',
+            ).exists())
+
+            reactivacion = self.client.patch(
+                f'/api/v1/recompensa/actualizar/{recompensa_id}/',
+                {'status': True},
+                format='json',
+            )
+            self.assertEqual(reactivacion.status_code, 403)
+            self.assertEqual(reactivacion.data['codigo'], 'funcionalidad_no_disponible')
+
+            mixta = self.client.patch(
+                f'/api/v1/recompensa/actualizar/{recompensa_id}/',
+                {'status': False, 'titulo': 'Cambio mixto'},
+                format='json',
+            )
+            self.assertEqual(mixta.status_code, 403)
+
+    def test_delete_a_sin_cupones_desactiva_y_audita(self):
+        creada = self.crear()
+        recompensa_id = creada.data['id']
+        self.client.force_authenticate(self.owner_emisor)
+        response = self.client.delete(
+            f'/api/v1/recompensa/eliminar/{recompensa_id}/',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['status'])
+        recompensa = models.Recompensa.objects.get(pk=recompensa_id)
+        self.assertFalse(recompensa.status)
+        self.assertTrue(models.EventoAlianza.objects.filter(
+            alianza=self.alianza,
+            accion='beneficio_desactivado',
+        ).exists())
+
+    def test_delete_a_con_cupones_tambien_desactiva_sin_borrar(self):
+        creada = self.crear()
+        recompensa_id = creada.data['id']
+        recompensa = models.Recompensa.objects.get(pk=recompensa_id)
+        emitidos = self.emitir(recompensa)
+        self.assertEqual(len(emitidos), 1)
+        self.client.force_authenticate(self.owner_emisor)
+        response = self.client.delete(
+            f'/api/v1/recompensa/eliminar/{recompensa_id}/',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertTrue(models.Recompensa.objects.filter(
+            pk=recompensa_id,
+        ).exists())
+        self.assertTrue(models.CuponUsuario.objects.filter(
+            recompensa_id=recompensa_id,
+        ).exists())
+        recompensa.refresh_from_db()
+        self.assertFalse(recompensa.status)
+
+    def test_delete_a_es_idempotente(self):
+        creada = self.crear()
+        recompensa_id = creada.data['id']
+        self.client.force_authenticate(self.owner_emisor)
+        primera = self.client.delete(
+            f'/api/v1/recompensa/eliminar/{recompensa_id}/',
+        )
+        segunda = self.client.delete(
+            f'/api/v1/recompensa/eliminar/{recompensa_id}/',
+        )
+        self.assertEqual(primera.status_code, 200)
+        self.assertEqual(segunda.status_code, 200)
+        self.assertFalse(segunda.data['status'])
+        self.assertEqual(models.EventoAlianza.objects.filter(
+            accion='beneficio_desactivado',
+        ).count(), 1)
+
+    def test_delete_a_de_flag_apagado_desactiva(self):
+        creada = self.crear()
+        recompensa_id = creada.data['id']
+        self.client.force_authenticate(self.owner_emisor)
+        with override_settings(BENEFY_ALIANZAS_AB=False):
+            response = self.client.delete(
+                f'/api/v1/recompensa/eliminar/{recompensa_id}/',
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['status'])
+        self.assertTrue(models.EventoAlianza.objects.filter(
+            accion='beneficio_desactivado',
+        ).exists())
+
+    def test_delete_a_por_dueno_del_aliado_no_desactiva_ni_borra(self):
+        creada = self.crear()
+        recompensa_id = creada.data['id']
+        self.client.force_authenticate(self.owner_fuente)
+        response = self.client.delete(
+            f'/api/v1/recompensa/eliminar/{recompensa_id}/',
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.data['codigo'], 'sin_permiso_alianza')
+        recompensa = models.Recompensa.objects.get(pk=recompensa_id)
+        self.assertTrue(recompensa.status)
+
+    def test_delete_legacy_de_alianza_tambien_desactiva(self):
+        recompensa = crear_beneficio(
+            self.alianza,
+            self.emisor,
+            self.fuente,
+            modalidad_alianza='legacy',
+        )
+        self.client.force_authenticate(self.owner_emisor)
+        response = self.client.delete(
+            f'/api/v1/recompensa/eliminar/{recompensa.pk}/',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        recompensa.refresh_from_db()
+        self.assertFalse(recompensa.status)
+        self.assertTrue(models.EventoAlianza.objects.filter(
+            accion='beneficio_desactivado',
+        ).exists())
+
+    def test_delete_de_beneficio_normal_conserva_borrado_fisico(self):
+        normal = crear_recompensa(self.emisor, costo=0)
+        self.client.force_authenticate(self.owner_emisor)
+        response = self.client.delete(
+            f'/api/v1/recompensa/eliminar/{normal.pk}/',
+        )
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(models.Recompensa.objects.filter(
+            pk=normal.pk,
+        ).exists())
 
     def test_campana_fuera_de_alianza_se_rechaza(self):
         response = self.crear(
