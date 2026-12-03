@@ -302,6 +302,9 @@ class CatalogoAPIView(APIView):
                 Q(campana_fin__isnull=True) | Q(campana_fin__gte=ahora),
             ).filter(
                 Q(cantidad_disponible__isnull=True) | Q(cantidad_disponible__gt=0),
+            ).filter(
+                Q(fecha_expiracion__isnull=True)
+                | Q(fecha_expiracion__gt=ahora),
             ).order_by('pk')
         return Response({
             'negocio': {

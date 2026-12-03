@@ -1,5 +1,6 @@
 """Serializers de los endpoints transaccionales de lealtad."""
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from core import models
@@ -306,6 +307,8 @@ class RecompensaAliadaSerializer(serializers.ModelSerializer):
         ]
 
     def get_estado_disponibilidad(self, obj):
+        if obj.fecha_expiracion is not None and obj.fecha_expiracion <= timezone.now():
+            return 'vencido'
         if obj.cantidad_disponible is not None and obj.cantidad_disponible <= 0:
             return 'agotado'
         return 'disponible'

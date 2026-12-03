@@ -87,6 +87,11 @@ def _elegible(recompensa, visita, ahora):
         return False
     if recompensa.negocio_id not in (alianza.negocio1_id, alianza.negocio2_id):
         return False
+    fuente_id = recompensa.negocio_fuente_id
+    if fuente_id not in (alianza.negocio1_id, alianza.negocio2_id):
+        return False
+    if fuente_id == recompensa.negocio_id:
+        return False
     if not (alianza.fecha_inicio <= ahora <= alianza.fecha_fin):
         return False
     if recompensa.campana_inicio and recompensa.campana_inicio > ahora:
@@ -180,6 +185,13 @@ def emitir_beneficios_alianza(*, usuario, visita, ahora=None):
             logger.warning(
                 'No se pudo emitir el beneficio de alianza %s para el usuario %s.',
                 recompensa_id, usuario.pk, exc_info=True,
+            )
+        except models.Recompensa.DoesNotExist:
+            # El beneficio pudo eliminarse entre la consulta de candidatos y el
+            # bloqueo; no debe revertir la visita ni los demás beneficios.
+            logger.info(
+                'El beneficio de alianza %s dejó de existir antes de emitirse.',
+                recompensa_id,
             )
         except IntegrityError:
             duplicado = models.CuponUsuario.objects.filter(
