@@ -243,6 +243,13 @@ def responder_solicitud(*, usuario, alianza_id, aceptar, ahora=None):
             codigo='negocio_inactivo',
             status_code=409,
         )
+    if aceptar and not (
+        planes.tiene_caracteristica(alianza.negocio1, 'alianzas')
+        and planes.tiene_caracteristica(alianza.negocio2, 'alianzas')
+    ):
+        raise planes.LimitePlan(
+            'El plan actual de uno de los negocios no permite participar en alianzas.'
+        )
     if alianza.fecha_fin <= ahora:
         raise ErrorAlianza(
             'La vigencia propuesta ya terminó.', codigo='alianza_vencida',
@@ -332,6 +339,10 @@ def crear_recompensa(*, usuario, alianza, negocio, datos):
     if negocio.pk not in (alianza.negocio1_id, alianza.negocio2_id):
         raise ErrorAlianza('El beneficio debe pertenecer a uno de los negocios de la alianza.')
     _validar_dueno(usuario, negocio)
+    if not planes.tiene_caracteristica(negocio, 'alianzas'):
+        raise planes.LimitePlan(
+            'El plan actual no permite administrar beneficios de alianza.'
+        )
     ahora = timezone.now()
     if (
         alianza.status != 'activa'

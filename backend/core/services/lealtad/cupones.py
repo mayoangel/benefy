@@ -11,6 +11,7 @@ from core.services import notificaciones
 from core.services.lealtad import puntos
 from core.services.lealtad.errores import (
     AlianzaVencida,
+    BeneficioNoAdquirible,
     ConflictoIdempotencia,
     ConfiguracionInvalida,
     CuponAjeno,
@@ -52,6 +53,10 @@ def _validar_recompensa(recompensa, ahora):
         alianza = recompensa.alianza
         if alianza.status != 'activa' or alianza.fecha_fin < ahora:
             raise AlianzaVencida('La alianza de la recompensa no está vigente.')
+        # Corrección deliberada: el catálogo ya no publica alianzas futuras;
+        # la adquisición directa tampoco debe permitirlas.
+        if alianza.fecha_inicio > ahora:
+            raise AlianzaVencida('La alianza de la recompensa aún no inicia.')
     if recompensa.cantidad_disponible is not None and recompensa.cantidad_disponible <= 0:
         raise SinStock('La recompensa no tiene existencias disponibles.')
 
@@ -117,6 +122,12 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
                     )
                 return existente, False
 
+            if recompensa.modalidad_alianza in ('visita', 'puntos'):
+                raise BeneficioNoAdquirible(
+                    'Este beneficio de alianza se obtiene por visita o con puntos, '
+                    'no mediante adquisición directa.'
+                )
+
             _validar_recompensa(recompensa, ahora)
             expiracion = _calcular_expiracion(recompensa, ahora)
             negocio = recompensa.negocio or (
@@ -128,16 +139,6 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
             if recompensa.cantidad_disponible is not None:
                 recompensa.cantidad_disponible -= 1
                 recompensa.save(update_fields=['cantidad_disponible'])
-
-            if recompensa.costo_desbloqueo:
-                puntos.consumir_puntos(
-                    usuario=usuario,
-                    negocio=negocio,
-                    cantidad=recompensa.costo_desbloqueo,
-                    referencia=f'adquisicion:{clave}',
-                    descripcion=f'Adquisición de cupón: {recompensa.titulo}',
-                    ahora=ahora,
-                )
 
             cupon = models.CuponUsuario.objects.create(
                 usuario=usuario,
@@ -154,6 +155,18 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
                 costo_pagado=recompensa.costo_desbloqueo,
                 clave_idempotencia=clave,
             )
+
+            if recompensa.costo_desbloqueo:
+                puntos.consumir_puntos(
+                    usuario=usuario,
+                    negocio=negocio,
+                    cantidad=recompensa.costo_desbloqueo,
+                    referencia=f'adquisicion:{clave}',
+                    cupon=cupon,
+                    descripcion=f'Adquisición de cupón: {recompensa.titulo}',
+                    ahora=ahora,
+                )
+
             notificaciones.notificar_cupon(
                 usuario=usuario,
                 negocio=negocio,
@@ -226,6 +239,10 @@ def canjear_cupon(*, usuario, cupon_uuid, sucursal_id=None, ahora=None):
                 raise CuponNoDisponible('El cupón está vencido.')
             if cupon.status != 'disponible':
                 raise CuponNoDisponible('El cupón ya fue utilizado o anulado.')
+            # Corrección deliberada: un negocio desactivado no debe validar
+            # cupones ya emitidos. Los cupones históricos siguen consultables.
+            if cupon.negocio_id and not cupon.negocio.status:
+                raise NegocioInactivo('El negocio del cupón está inactivo.')
             if cupon.fecha_expiracion <= ahora:
                 raise CuponNoDisponible('El cupón está vencido.')
             if models.Canje.objects.filter(cupon=cupon).exists():

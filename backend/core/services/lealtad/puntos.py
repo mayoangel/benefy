@@ -1,7 +1,7 @@
 """Lotes, movimientos y saldo de puntos."""
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Sum
+from django.db.models import F, Q, Sum
 
 from core import models
 from core.services.lealtad.errores import (
@@ -28,30 +28,63 @@ def expirar_puntos(*, usuario=None, negocio=None, ahora=None):
     ahora = ahora or ahora_utc()
     total = 0
     with transaction.atomic():
-        lotes = models.LotePuntos.objects.select_for_update().filter(
+        lotes_qs = models.LotePuntos.objects.filter(
             cantidad_disponible__gt=0,
             fecha_expiracion__isnull=False,
             fecha_expiracion__lte=ahora,
         )
         if usuario is not None:
-            lotes = lotes.filter(usuario=usuario)
+            lotes_qs = lotes_qs.filter(usuario=usuario)
         if negocio is not None:
-            lotes = lotes.filter(negocio=negocio)
+            lotes_qs = lotes_qs.filter(negocio=negocio)
 
+        # Fase 1: bloquear todos los saldos afectados en orden determinista.
+        # Así la expiración y el consumo comparten saldo -> lotes y no pueden
+        # interbloquearse aunque compartan usuario o negocio.
+        pares = list(
+            lotes_qs.values_list('usuario_id', 'negocio_id')
+            .distinct()
+            .order_by('usuario_id', 'negocio_id')
+        )
         saldos = {}
-        for lote in lotes.order_by('fecha_expiracion', 'id'):
+        if pares:
+            models.SaldoPuntos.objects.bulk_create(
+                [
+                    models.SaldoPuntos(usuario_id=usuario_id, negocio_id=negocio_id)
+                    for usuario_id, negocio_id in pares
+                ],
+                ignore_conflicts=True,
+            )
+            filtro = Q()
+            for usuario_id, negocio_id in pares:
+                filtro |= Q(
+                    usuario_id=usuario_id, negocio_id=negocio_id,
+                )
+            saldos = {
+                (saldo.usuario_id, saldo.negocio_id): saldo
+                for saldo in models.SaldoPuntos.objects.select_for_update().filter(
+                    filtro,
+                ).order_by('usuario_id', 'negocio_id')
+            }
+
+        # Fase 2: bloquear los lotes en el mismo orden usado por consumir_puntos.
+        lotes = lotes_qs.select_for_update().order_by(
+            'usuario_id',
+            'negocio_id',
+            F('fecha_expiracion').asc(nulls_last=True),
+            'fecha_otorgamiento',
+            'id',
+        )
+        for lote in lotes:
             if models.MovimientoPuntos.objects.filter(
                 lote=lote, tipo='expirado',
             ).exists():
                 continue
-            clave = (lote.usuario_id, lote.negocio_id)
-            if clave not in saldos:
-                saldos[clave] = _bloquear_saldo(lote.usuario, lote.negocio)
-            saldo = saldos[clave]
+            saldo = saldos[(lote.usuario_id, lote.negocio_id)]
             cantidad = lote.cantidad_disponible
             models.MovimientoPuntos.objects.create(
-                usuario=lote.usuario,
-                negocio=lote.negocio,
+                usuario_id=lote.usuario_id,
+                negocio_id=lote.negocio_id,
                 lote=lote,
                 tipo='expirado',
                 cantidad=-cantidad,

@@ -442,3 +442,7 @@ LOGGING = {
 
 # Tiempo que el cliente puede mostrar la pantalla de validación de un canje.
 CANJE_VALIDACION_SEGUNDOS = _env_int('CANJE_VALIDACION_SEGUNDOS', 300)
+
+# Beneficios de alianza por visita/puntos (fases F2/F3). Apagado por defecto:
+# las guardas de compatibilidad de F1 permanecen activas independientemente.
+BENEFY_ALIANZAS_AB = _env_bool('BENEFY_ALIANZAS_AB', False)

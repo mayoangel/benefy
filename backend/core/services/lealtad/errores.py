@@ -61,6 +61,13 @@ class RecompensaVencida(ErrorLealtad):
     http_status = 409
 
 
+class BeneficioNoAdquirible(ErrorLealtad):
+    """El beneficio de alianza se obtiene por visita o puntos, no en el catálogo."""
+
+    codigo = "beneficio_no_adquirible"
+    http_status = 409
+
+
 class CuponNoEncontrado(ErrorLealtad):
     """El cupón no existe."""
 

@@ -261,7 +261,13 @@ class CatalogoAPIView(APIView):
             | Q(dinamica__fecha_fin__gte=ahora),
         ).filter(
             Q(alianza__isnull=True)
-            | Q(alianza__status='activa', alianza__fecha_fin__gte=ahora),
+            | Q(
+                alianza__status='activa',
+                alianza__fecha_inicio__lte=ahora,
+                alianza__fecha_fin__gte=ahora,
+            ),
+        ).filter(
+            Q(modalidad_alianza__isnull=True) | Q(modalidad_alianza='legacy'),
         ).order_by('costo_desbloqueo', 'titulo')
         return Response({
             'negocio': {
