@@ -85,10 +85,9 @@ test('About explica el producto real en escritorio y móvil', async ({ page }) =
 
 test('pantallas de acceso comparten el nuevo layout sin afectar formularios', async ({ browser, baseURL }) => {
   const routes = [
-    ['/login', 'Iniciar sesión'],
-    ['/registro', 'Crear cuenta en Benefy'],
-    ['/recuperar', 'Recuperar contraseña'],
-    ['/actualizar-password', 'Nueva contraseña'],
+    ['/login', 'Inicia sesión'],
+    ['/registro', 'Crea tu cuenta'],
+    ['/recuperar', 'Recupera tu acceso'],
   ] as const;
 
   for (const [path, heading] of routes) {
@@ -97,28 +96,22 @@ test('pantallas de acceso comparten el nuevo layout sin afectar formularios', as
     const routePage = await context.newPage();
     await routePage.goto(`${baseURL}${path}`);
     await expect(routePage.getByRole('heading', { level: 1 })).toHaveText(heading);
-    await expect(routePage.getByRole('complementary', { name: 'Capacidades del portal de Benefy' })).toBeVisible();
+    await expect(routePage.getByRole('complementary', { name: 'Benefy para negocios' })).toBeVisible();
     const layout = await routePage.evaluate(() => {
-      const header = document.querySelector('.auth-header')!.getBoundingClientRect();
+      const topbar = document.querySelector('.auth-topbar')!.getBoundingClientRect();
       const main = document.querySelector('.auth-main')!.getBoundingClientRect();
-      const card = document.querySelector('.auth-card')!.getBoundingClientRect();
-      const footer = document.querySelector('.auth-footer')!.getBoundingClientRect();
+      const panel = document.querySelector('.auth-panel')!.getBoundingClientRect();
       return {
-        headerBottom: header.bottom,
+        topbarBottom: topbar.bottom,
         mainTop: main.top,
-        cardTop: card.top,
-        cardBottom: card.bottom,
-        footerTop: footer.top,
-        footerBottom: footer.bottom,
+        panelTop: panel.top,
+        panelBottom: panel.bottom,
         viewport: window.innerHeight,
       };
     });
-    expect(layout.cardTop).toBeGreaterThanOrEqual(layout.headerBottom - 1);
-    expect(layout.mainTop).toBeGreaterThanOrEqual(layout.headerBottom - 1);
-    expect(layout.footerTop).toBeGreaterThanOrEqual(layout.cardBottom - 1);
-    if (layout.cardBottom < layout.viewport) {
-      expect(layout.footerBottom).toBeGreaterThanOrEqual(layout.viewport - 1);
-    }
+    expect(layout.mainTop).toBeGreaterThanOrEqual(layout.topbarBottom - 1);
+    expect(layout.panelTop).toBeGreaterThanOrEqual(layout.mainTop - 1);
+    expect(layout.panelBottom).toBeLessThanOrEqual(layout.viewport + 100);
     const overflow = await routePage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     if (path === '/login') {
@@ -131,8 +124,8 @@ test('pantallas de acceso comparten el nuevo layout sin afectar formularios', as
   await mobileContext.addInitScript(() => sessionStorage.setItem('benefy-test-signed-out', '1'));
   const mobilePage = await mobileContext.newPage();
   await mobilePage.goto(`${baseURL}/login`);
-  await expect(mobilePage.getByRole('heading', { level: 1 })).toHaveText('Iniciar sesión');
-  await expect(mobilePage.getByRole('complementary', { name: 'Capacidades del portal de Benefy' })).toBeHidden();
+  await expect(mobilePage.getByRole('heading', { level: 1 })).toHaveText('Inicia sesión');
+  await expect(mobilePage.getByRole('complementary', { name: 'Benefy para negocios' })).toBeHidden();
   await mobilePage.screenshot({ path: 'test-results/login-mobile.png', fullPage: true });
   await mobileContext.close();
 });

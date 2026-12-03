@@ -1,95 +1,162 @@
-import { FormEvent, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { FormEvent, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import {
-  faArrowLeft,
-  faCircleCheck,
-  faCircleExclamation,
-  faEnvelope,
-  faEnvelopeOpenText,
-} from '@fortawesome/free-solid-svg-icons';
+import { faEnvelope } from '@fortawesome/free-solid-svg-icons';
 
 import AuthLayout from '../components/AuthLayout.tsx';
+import { AuthPanel } from '../components/auth/AuthPanel.tsx';
+import { AuthField } from '../components/auth/AuthFields.tsx';
+import { AuthAlert, AuthStatus, AuthSubmit } from '../components/auth/AuthFeedback.tsx';
 import { supabase } from '../lib/supabase.ts';
+import { authErrorMessage } from '../lib/authErrors.ts';
+import { formatCountdown, validateEmail } from '../lib/authValidation.ts';
+import { safeReturnPath } from '../lib/navigation.ts';
 
 export default function RecoverPage() {
+  const [searchParams] = useSearchParams();
+  const next = safeReturnPath(searchParams.get('next'));
+  const loginPath = next ? `/login?next=${encodeURIComponent(next)}` : '/login';
   const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(0);
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return;
+    const timer = window.setTimeout(() => {
+      setResendSeconds((seconds) => Math.max(0, seconds - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendSeconds]);
+
+  async function enviarEnlace(): Promise<boolean> {
+    const validation = validateEmail(email);
+    if (validation) {
+      setEmailError(validation);
+      return false;
+    }
+    const redirectTo = `${window.location.origin}/actualizar-password${
+      next ? `?next=${encodeURIComponent(next)}` : ''
+    }`;
+    const { error: authError } = await supabase.auth.resetPasswordForEmail(
+      email.trim().toLowerCase(),
+      { redirectTo },
+    );
+    if (authError) throw new Error(authError.message);
+    return true;
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!email.includes('@') || !email.includes('.')) {
-      setError('Ingresa un correo válido.');
-      return;
-    }
+    if (busy) return;
     setBusy(true);
     setError(null);
+    setEmailError(null);
     try {
-      const { error: authError } = await supabase.auth.resetPasswordForEmail(
-        email.trim(),
-        { redirectTo: `${window.location.origin}/actualizar-password` },
-      );
-      if (authError) throw new Error(authError.message);
+      const ok = await enviarEnlace();
+      if (!ok) return;
       setSent(true);
+      setResendSeconds(60);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo enviar el enlace.');
+      setError(authErrorMessage(err, 'recovery'));
     } finally {
       setBusy(false);
     }
   }
 
+  async function reenviar() {
+    if (resending || resendSeconds > 0) return;
+    setResending(true);
+    setError(null);
+    try {
+      const ok = await enviarEnlace();
+      if (ok) setResendSeconds(60);
+    } catch (err) {
+      const message = authErrorMessage(err, 'recovery');
+      setError(message);
+      if (message.includes('Demasiados intentos')) setResendSeconds(60);
+    } finally {
+      setResending(false);
+    }
+  }
+
   return (
     <AuthLayout>
-      <div className="auth-card auth-card-wide">
-        <div className="auth-card-head auth-card-head-left">
-          <h1>Recuperar contraseña</h1>
-          <p>Ingresa tu correo y te enviaremos un enlace para restablecer tu acceso.</p>
-        </div>
-
-        {sent ? (
-          <div className="auth-sent" role="status">
-            <span className="auth-sent-icon"><FontAwesomeIcon icon={faEnvelopeOpenText} /></span>
-            <h2>Revisa tu correo</h2>
-            <p>Si el correo está registrado, recibirás un enlace de recuperación.</p>
-            <button type="button" onClick={() => setSent(false)}>Enviar de nuevo</button>
-          </div>
-        ) : (
-          <form className="auth-form" onSubmit={submit}>
-            {error ? (
-              <div className="auth-alert auth-alert--error" role="alert">
-                <FontAwesomeIcon icon={faCircleExclamation} /><p>{error}</p>
-              </div>
-            ) : null}
-            <div className="auth-field">
-              <label htmlFor="recovery-email">Correo electrónico</label>
-              <div className="auth-control">
-                <span className="auth-control-icon"><FontAwesomeIcon icon={faEnvelope} /></span>
-                <input
-                  id="recovery-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="email"
-                  required
-                />
-              </div>
+      {sent ? (
+        <AuthPanel
+          title="Revisa tu correo"
+          description="Si el correo está registrado, recibirás un enlace de recuperación en unos minutos."
+          footer={<Link to={loginPath}>Volver a iniciar sesión</Link>}
+        >
+          {error ? <AuthAlert tone="error">{error}</AuthAlert> : null}
+          <AuthStatus tone="info" title="Revisa tu bandeja de entrada">
+            <p>
+              Enviamos las instrucciones a <strong>{email.trim().toLowerCase()}</strong>.
+              Revisa también las carpetas de spam o promociones.
+            </p>
+            <div className="auth-status-actions">
+              <button
+                className="auth-secondary"
+                type="button"
+                onClick={() => void reenviar()}
+                disabled={resending || resendSeconds > 0}
+              >
+                {resending
+                  ? 'Reenviando…'
+                  : resendSeconds > 0
+                    ? `Reenviar en ${formatCountdown(resendSeconds)}`
+                    : 'Reenviar enlace'}
+              </button>
+              <button
+                className="auth-link"
+                type="button"
+                onClick={() => {
+                  setSent(false);
+                  setError(null);
+                  setResendSeconds(0);
+                }}
+              >
+                Usar otro correo
+              </button>
             </div>
-            <button className="auth-submit" type="submit" disabled={busy}>
-              <span>{busy ? 'Enviando...' : 'Enviar enlace de recuperación'}</span>
-            </button>
+          </AuthStatus>
+          </AuthPanel>
+      ) : (
+        <AuthPanel
+          title="Recupera tu acceso"
+          description="Ingresa tu correo y te enviaremos un enlace para crear una contraseña nueva."
+          footer={<Link to={loginPath}>Volver a iniciar sesión</Link>}
+        >
+          {error ? <AuthAlert tone="error">{error}</AuthAlert> : null}
+          <form className="auth-form" onSubmit={submit} noValidate>
+            <AuthField
+              id="recovery-email"
+              name="email"
+              label="Correo electrónico"
+              type="email"
+              autoComplete="email"
+              inputMode="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="nombre@empresa.com"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (emailError) setEmailError(null);
+              }}
+              error={emailError}
+              leadingIcon={<FontAwesomeIcon icon={faEnvelope} />}
+              disabled={busy}
+            />
+            <AuthSubmit loading={busy} loadingLabel="Enviando…">
+              Enviar enlace de recuperación
+            </AuthSubmit>
           </form>
-        )}
-
-        <p className="auth-return">
-          <Link to="/login"><FontAwesomeIcon icon={faArrowLeft} /> Volver a iniciar sesión</Link>
-        </p>
-        <div className="auth-note">
-          <FontAwesomeIcon icon={faCircleCheck} />
-          <p>El enlace se envía mediante Supabase Auth.</p>
-        </div>
-      </div>
+          </AuthPanel>
+      )}
     </AuthLayout>
   );
 }

@@ -163,6 +163,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [clear, loadSessionData]);
 
+  const refreshSession = useCallback(async (): Promise<Session | null> => {
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      clear();
+      setLoading(false);
+      return null;
+    }
+    acceptSession(data.session);
+    await hydrate(data.session);
+    return data.session;
+  }, [acceptSession, clear, hydrate]);
+
   useEffect(() => {
     window.sessionStorage.removeItem(CACHE_KEY);
     let active = true;
@@ -226,6 +238,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clear();
     setSession(null);
     await supabase.auth.signOut();
+  }, [clear]);
+
+  const signOutLocal = useCallback(async () => {
+    clear();
+    setSession(null);
+    // La recuperación de contraseña no debe revocar sesiones de otros equipos
+    // ni la sesión de la aplicación móvil.
+    await supabase.auth.signOut({ scope: 'local' });
   }, [clear]);
 
   const createProfile = useCallback(async (nombre: string, apellido: string) => {
@@ -299,9 +319,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     error,
     signIn,
     signOut,
+    signOutLocal,
     createProfile,
     createBusiness,
     refreshContext,
+    refreshSession,
     retryOnboarding,
     clearError: () => setError(null),
   };

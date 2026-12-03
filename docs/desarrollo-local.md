@@ -6,6 +6,8 @@
 La única configuración de servicios es `compose.yaml`. Docker agrupa los
 contenedores bajo `benefy` (`benefy-backend-1`, `benefy-web-1` y
 `benefy-benef-ai-1`). Las credenciales se configuran en `.env` en la raíz.
+`frontend-web/node_modules` incluye solo un marcador vacío: Compose lo necesita
+como punto de montaje del volumen de dependencias, que no se guarda en Git.
 
 ## Arranque
 

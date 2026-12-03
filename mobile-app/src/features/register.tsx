@@ -33,6 +33,7 @@ function mensajeError(error: unknown) {
 }
 
 function QrBusinessMark({ negocio, size = 64 }: { negocio: NegocioQr; size?: number }) {
+  const { colors } = useBenefyTheme();
   if (negocio.logo_url) {
     return <Image source={{ uri: negocio.logo_url }} style={{ width: size, height: size, borderRadius: 16 }} />;
   }
@@ -40,11 +41,11 @@ function QrBusinessMark({ negocio, size = 64 }: { negocio: NegocioQr; size?: num
     width: size,
     height: size,
     borderRadius: 16,
-    backgroundColor: '#E8F4EE',
+    backgroundColor: colors.positiveSurface,
     alignItems: 'center',
     justifyContent: 'center',
   }}>
-    <Text style={{ color: '#006c4b', fontSize: size * 0.38, fontWeight: '800' }}>
+    <Text style={{ color: colors.green, fontSize: size * 0.38, fontWeight: '800' }}>
       {negocio.nombre.trim().slice(0, 1).toUpperCase() || 'B'}
     </Text>
   </View>;

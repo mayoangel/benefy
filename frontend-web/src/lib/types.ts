@@ -294,6 +294,27 @@ export type CategoriaResumen = {
   nombre: string;
 };
 
+export type OnboardingTaskKey =
+  | 'informacion'
+  | 'sucursal'
+  | 'programa'
+  | 'recompensa'
+  | 'visita';
+
+export type OnboardingTask = {
+  clave: OnboardingTaskKey;
+  completada: boolean;
+  disponible: boolean;
+};
+
+export type PrimerosPasos = {
+  completadas: number;
+  total: number;
+  disponibles: number;
+  porcentaje: number;
+  tareas: OnboardingTask[];
+};
+
 export type PaginaResultados<T> = {
   count: number;
   next: string | null;

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "mobile-app",
+    "name": "Benefy",
     "slug": "mobile-app",
     "version": "1.0.0",
     "scheme": "benefy",
@@ -20,27 +20,41 @@
         "expo-image-picker",
         {
           "photosPermission": "Benefy accede a tus fotos para que puedas elegir tu imagen de perfil.",
-          "cameraPermission": false,
           "microphonePermission": false
         }
       ],
       "expo-notifications",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F7F9FB",
+          "dark": {
+            "image": "./assets/splash-icon-dark.png",
+            "backgroundColor": "#0B1420"
+          }
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#F7F9FB",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [],
-      "package": "com.dannysthdev.benefy"
+      "package": "tech.benefy.app",
+      "googleServicesFile": "./google-services.json",
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -52,9 +66,9 @@
         }
       },
       "eas": {
-        "projectId": "b3c7e586-28e6-471e-808e-c1981c48cdb1"
+        "projectId": "cfdcef25-2091-47f6-a465-19dbf1b72049"
       }
     },
-    "owner": "dannysthdev"
+    "owner": "angelsayz"
   }
 }

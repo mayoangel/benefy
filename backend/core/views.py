@@ -5,7 +5,7 @@ import logging
 from django.db import DatabaseError, IntegrityError, transaction
 from rest_framework import generics, status
 from rest_framework.exceptions import APIException, ValidationError
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -142,6 +142,21 @@ class CategoriaNegocioCreateAPIView(ResourceAccessMixin, generics.CreateAPIView)
 class CategoriaNegocioListAPIView(ResourceAccessMixin, generics.ListAPIView):
     queryset = models.CategoriaNegocio.objects.all()
     serializer_class = serializers.CategoriaNegocioSerializerList
+
+
+class CategoriasNegocioPublicasAPIView(APIView):
+    """Catálogo mínimo para el registro, sin identidad ni datos internos."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        categorias = models.CategoriaNegocio.objects.order_by('nombre')
+        response = Response(
+            serializers.CategoriaNegocioSerializerList(categorias, many=True).data,
+        )
+        response['Cache-Control'] = 'public, max-age=300'
+        return response
 
 
 class CategoriaNegocioDetailAPIView(ResourceAccessMixin, generics.RetrieveAPIView):

@@ -418,6 +418,7 @@ export function RedeemScreen() {
               <View style={[walletStyles.qrFill, { width: `${progress}%` }]} />
             </View>
           </View>
+          <CouponBanner url={coupon.negocio_banner_url} />
           <Button label="Marcar como canjeado" icon="check" kind="quiet" onPress={() => setShowUsedPanel(true)} />
           {seconds === 0 && <Button label="Volver a mi cartera" onPress={() => router.navigate('/wallet')} />}
         </Screen>
@@ -436,6 +437,7 @@ export function RedeemScreen() {
   }
 
   return <Screen title="Canjear cupón" subtitle={businessName(coupon)}>
+    <CouponBanner url={coupon.negocio_banner_url} />
     <DetailTicket title={coupon.titulo_beneficio} subtitle={status || 'Cupón'} status={status || 'No disponible'}
       available={status === 'Disponible'}>
       <Copy>{coupon.descripcion_beneficio}</Copy>
@@ -657,6 +659,7 @@ const useStampStyles = createThemedStyles(colors => StyleSheet.create({
 export function NotificationsScreen() {
   const styles = useUiStyles();
   const walletStyles = useWalletStyles();
+  const { colors } = useBenefyTheme();
   const notificaciones = useNotificacionesQuery();
   const marcar = useMarcarNotificacionMutation();
   const marcarTodas = useMarcarTodasNotificacionesMutation();
@@ -672,7 +675,7 @@ export function NotificationsScreen() {
 
   return <Screen title="Notificaciones" subtitle="Avisos de Benefy" scroll={{
     refreshControl: <RefreshControl refreshing={notificaciones.isFetching}
-      onRefresh={() => void notificaciones.refetch()} tintColor="#006C4B" colors={['#006C4B']} />,
+      onRefresh={() => void notificaciones.refetch()} tintColor={colors.green} colors={[colors.green]} />,
   }}>
     <View style={walletStyles.spread}>
       <Copy>{unread.length ? `${unread.length} sin leer` : 'Todo al día'}</Copy>
@@ -683,12 +686,13 @@ export function NotificationsScreen() {
     {group.length === 0 && <Notice title={filter === 'No leídas' ? 'No tienes avisos sin leer' : 'No tienes notificaciones'} />}
     {group.map(item => <Card key={item.id}>
       <View style={styles.row}>
-        <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: item.leida ? '#F0F3F5' : '#64F9BC',
+        <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: item.leida ? colors.subtle : colors.mint,
           alignItems: 'center', justifyContent: 'center' }}>
-          <MaterialIcons name={item.tipo === 'cupon' ? 'redeem' : 'notifications-none'} size={20} color="#002647" />
+          <MaterialIcons name={item.tipo === 'cupon' ? 'redeem' : 'notifications-none'} size={20}
+            color={item.leida ? colors.muted : colors.onMint} />
         </View>
         <View style={styles.flex}>
-          <Text style={{ color: '#006C4B', fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>{item.tipo}</Text>
+          <Text style={{ color: colors.green, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>{item.tipo}</Text>
           <Heading>{item.titulo}</Heading>
           <Copy>{item.cuerpo}</Copy>
           <Copy>{formatDate(item.fecha_envio)}</Copy>
@@ -716,16 +720,16 @@ const useWalletStyles = createThemedStyles(colors => StyleSheet.create({
   shortcut: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   eyebrow: { color: colors.green, fontWeight: '800', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 },
   carousel: { gap: 12 },
-  wallet: { width: 266, borderRadius: 20, backgroundColor: colors.brand, padding: 16, gap: 11 },
+  wallet: { width: 272, borderRadius: 22, backgroundColor: colors.brand, padding: 18, gap: 12 },
   walletName: { color: colors.onBrand, fontWeight: '800', fontSize: 16 },
   walletCaption: { color: colors.mint, fontWeight: '600', fontSize: 12 },
-  walletPoints: { color: colors.onBrand, fontWeight: '800', fontSize: 32, fontVariant: ['tabular-nums'] },
+  walletPoints: { color: colors.onBrand, fontWeight: '800', fontSize: 34, fontVariant: ['tabular-nums'] },
   progress: { gap: 5 },
-  track: { backgroundColor: '#31516D', height: 5, borderRadius: 4, overflow: 'hidden' },
-  fill: { backgroundColor: colors.mint, height: '100%', borderRadius: 4 },
+  track: { backgroundColor: 'rgba(255,255,255,0.18)', height: 6, borderRadius: 3, overflow: 'hidden' },
+  fill: { backgroundColor: colors.mint, height: '100%', borderRadius: 3 },
   catalogText: { color: colors.onMint },
   catalog: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, minHeight: 44,
-    backgroundColor: colors.mint, borderRadius: 12, marginTop: 'auto' },
+    backgroundColor: colors.mint, borderRadius: 14, marginTop: 'auto' },
   link: { color: colors.navy, fontSize: 13, fontWeight: '800' },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.subtle,
     borderColor: colors.line, borderWidth: 1, borderRadius: 16, padding: 12 },

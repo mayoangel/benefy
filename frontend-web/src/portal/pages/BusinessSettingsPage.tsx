@@ -38,11 +38,12 @@ function SelectorImagen({ tipo, url, archivo, onChange, onRemove }: {
   }, [archivo]);
 
   const imagen = vistaPrevia ?? url;
+  const inputId = `business-image-${tipo}`;
   return (
     <div className="portal-brand-image">
-      <label>
+      <label htmlFor={inputId}>
         <span>{tipo === 'logo' ? 'Subir logo' : 'Subir banner'}</span>
-        <input type="file" accept={formatosImagen.join(',')}
+        <input id={inputId} name={inputId} type="file" accept={formatosImagen.join(',')}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = '';
@@ -163,11 +164,14 @@ export default function BusinessSettingsPage() {
     setOk(null);
     try {
       const urls: Partial<Record<`${TipoImagen}_url`, string | null>> = {};
+      const hayArchivos = Object.keys(imagenes).length > 0;
       for (const tipo of tiposImagen) {
         const archivo = imagenes[tipo];
         const campo = `${tipo}_url` as const;
         if (archivo) urls[campo] = await api.uploadBusinessImage(id, tipo, archivo);
-        else if (negocio[campo] !== original?.[campo]) urls[campo] = negocio[campo] || null;
+        else if (!hayArchivos || negocio[campo] !== original?.[campo]) {
+          urls[campo] = negocio[campo] || '';
+        }
         if (!vigente()) return;
       }
       const actualizado = await api.updateBusiness(id, {

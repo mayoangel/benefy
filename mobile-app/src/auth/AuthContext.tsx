@@ -102,7 +102,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (session?.access_token) {
-      await unregisterPushDevice(session.access_token);
+      try {
+        await unregisterPushDevice(session.access_token);
+      } catch {
+        console.warn('No se pudo desregistrar el dispositivo para notificaciones push al cerrar sesión.');
+      }
     }
     const { error } = await supabase.auth.signOut();
     if (error) throw error;

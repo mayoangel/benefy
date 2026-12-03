@@ -1,10 +1,15 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faBuilding, faEnvelope, faStore } from '@fortawesome/free-solid-svg-icons';
 
 import { useAuth } from '../auth/AuthProvider.tsx';
+import AuthLayout from '../components/AuthLayout.tsx';
+import { AuthPanel } from '../components/auth/AuthPanel.tsx';
+import { AuthField } from '../components/auth/AuthFields.tsx';
+import { AuthAlert, AuthSubmit } from '../components/auth/AuthFeedback.tsx';
 import { api } from '../lib/api.ts';
 import type { CategoriaResumen } from '../lib/types.ts';
-import AuthLayout from '../components/AuthLayout.tsx';
 
 export default function NewBusinessPage() {
   const { createBusiness, needsProfile, context } = useAuth();
@@ -17,6 +22,10 @@ export default function NewBusinessPage() {
   const [categoria, setCategoria] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nombreRef = useRef<HTMLInputElement>(null);
+  const direccionRef = useRef<HTMLInputElement>(null);
+  const correoRef = useRef<HTMLInputElement>(null);
+  const categoriaRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
     api.getCategories()
@@ -24,7 +33,9 @@ export default function NewBusinessPage() {
         setCategorias(data);
         if (data[0]) setCategoria(String(data[0].id));
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'No se pudieron cargar las categorías.'));
+      .catch((err) => setError(
+        err instanceof Error ? err.message : 'No se pudieron cargar las categorías.',
+      ));
   }, []);
 
   if (needsProfile) {
@@ -40,8 +51,25 @@ export default function NewBusinessPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!nombre.trim() || !direccion.trim() || !correo.trim() || !categoria) {
-      setError('Completa los campos obligatorios.');
+    if (busy) return;
+    if (!nombre.trim()) {
+      setError('Ingresa el nombre del negocio.');
+      nombreRef.current?.focus();
+      return;
+    }
+    if (!direccion.trim()) {
+      setError('Ingresa la dirección del negocio.');
+      direccionRef.current?.focus();
+      return;
+    }
+    if (!correo.trim()) {
+      setError('Ingresa el correo del negocio.');
+      correoRef.current?.focus();
+      return;
+    }
+    if (!categoria) {
+      setError('Selecciona la categoría del negocio.');
+      categoriaRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -50,7 +78,7 @@ export default function NewBusinessPage() {
       const updated = await createBusiness({
         nombre: nombre.trim(),
         direccion: direccion.trim(),
-        correo: correo.trim(),
+        correo: correo.trim().toLowerCase(),
         telefono: telefono.trim() || undefined,
         categoria: Number(categoria),
       });
@@ -68,42 +96,90 @@ export default function NewBusinessPage() {
 
   return (
     <AuthLayout>
-      <div className="auth-card auth-card-wide">
-        <div className="auth-card-head">
-          <span className="auth-pill"><i />Alta comercial</span>
-          <h1>Registra tu negocio</h1>
-          <p>Crea tu negocio y tu membresía de dueño. Después podrás añadir sucursales e invitar a tu equipo.</p>
-        </div>
-        {error ? <div className="auth-alert auth-alert--error" role="alert">{error}</div> : null}
-        <form className="auth-form auth-form-tight" onSubmit={submit}>
-          <div className="auth-field">
-            <label htmlFor="new-business-name">Nombre del negocio</label>
-            <input id="new-business-name" value={nombre} onChange={(e) => setNombre(e.target.value)} required />
-          </div>
-          <div className="auth-field">
-            <label htmlFor="new-business-address">Dirección</label>
-            <input id="new-business-address" value={direccion} onChange={(e) => setDireccion(e.target.value)} required />
-          </div>
-          <div className="auth-field">
-            <label htmlFor="new-business-email">Correo del negocio</label>
-            <input id="new-business-email" type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} required />
-          </div>
-          <div className="auth-field">
-            <label htmlFor="new-business-phone">Teléfono (opcional)</label>
-            <input id="new-business-phone" value={telefono} onChange={(e) => setTelefono(e.target.value)} />
-          </div>
+      <AuthPanel
+        title="Registra tu negocio"
+        description="Crea tu negocio y tu membresía de propietario. Después podrás añadir sucursales e invitar a tu equipo."
+        footer={<Link to="/portal">Volver al portal</Link>}
+      >
+        {error ? <AuthAlert tone="error">{error}</AuthAlert> : null}
+        <form className="auth-form" onSubmit={submit} noValidate>
+          <AuthField
+            id="new-business-name"
+            name="nombre"
+            ref={nombreRef}
+            label="Nombre del negocio"
+            autoComplete="organization"
+            placeholder="Ej. Café Nómada"
+            value={nombre}
+            onChange={(event) => setNombre(event.target.value)}
+            leadingIcon={<FontAwesomeIcon icon={faStore} />}
+            disabled={busy}
+          />
+          <AuthField
+            id="new-business-address"
+            name="direccion"
+            ref={direccionRef}
+            label="Dirección"
+            autoComplete="street-address"
+            placeholder="Calle, número y colonia"
+            value={direccion}
+            onChange={(event) => setDireccion(event.target.value)}
+            leadingIcon={<FontAwesomeIcon icon={faBuilding} />}
+            disabled={busy}
+          />
+          <AuthField
+            id="new-business-email"
+            name="correo"
+            ref={correoRef}
+            label="Correo del negocio"
+            type="email"
+            autoComplete="email"
+            inputMode="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="contacto@negocio.com"
+            value={correo}
+            onChange={(event) => setCorreo(event.target.value)}
+            leadingIcon={<FontAwesomeIcon icon={faEnvelope} />}
+            disabled={busy}
+          />
+          <AuthField
+            id="new-business-phone"
+            name="telefono"
+            label="Teléfono (opcional)"
+            type="tel"
+            autoComplete="tel"
+            inputMode="tel"
+            placeholder="664 123 4567"
+            value={telefono}
+            onChange={(event) => setTelefono(event.target.value)}
+            disabled={busy}
+          />
           <div className="auth-field">
             <label htmlFor="new-business-category">Categoría</label>
-            <select id="new-business-category" value={categoria} onChange={(e) => setCategoria(e.target.value)} required>
-              <option value="">Selecciona una categoría</option>
-              {categorias.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}
-            </select>
+            <div className="auth-control">
+              <select
+                ref={categoriaRef}
+                id="new-business-category"
+                name="categoria"
+                className="auth-input"
+                value={categoria}
+                onChange={(event) => setCategoria(event.target.value)}
+                disabled={busy}
+                required
+              >
+                <option value="">Selecciona una categoría</option>
+                {categorias.map((item) => (
+                  <option key={item.id} value={item.id}>{item.nombre}</option>
+                ))}
+              </select>
+            </div>
           </div>
-          <button className="auth-submit" type="submit" disabled={busy}>
-            {busy ? 'Registrando...' : 'Crear negocio'}
-          </button>
+          <AuthSubmit loading={busy} loadingLabel="Registrando…">
+            Crear negocio
+          </AuthSubmit>
         </form>
-      </div>
+      </AuthPanel>
     </AuthLayout>
   );
 }

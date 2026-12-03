@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -114,12 +113,10 @@ export default function ForgotPasswordScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
+      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <ScrollView
           contentContainerStyle={[styles.container, wide && responsiveStyles.authForm]}
+          keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -239,34 +236,34 @@ export default function ForgotPasswordScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  container: { flexGrow: 1, paddingHorizontal: 22, paddingTop: 20, paddingBottom: 32 },
-  backButton: { alignSelf: 'flex-start', marginBottom: 20 },
-  backText: { color: colors.greenDark, fontSize: 15, fontWeight: '700' },
-  title: { color: colors.ink, fontSize: 26, fontWeight: '800', letterSpacing: -0.6 },
-  subtitle: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 6, marginBottom: 22 },
+  container: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 36 },
+  backButton: { alignSelf: 'flex-start', marginBottom: 24 },
+  backText: { color: colors.brandDark, fontSize: 15, fontWeight: '700' },
+  title: { color: colors.ink, fontSize: 28, fontWeight: '800', letterSpacing: -0.6, lineHeight: 34 },
+  subtitle: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 6, marginBottom: 20 },
   errorBox: {
     backgroundColor: colors.dangerBg,
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 12,
     marginBottom: 16,
     borderWidth: 1,
     borderColor: '#FAD1D2',
   },
-  errorText: { color: colors.danger, fontSize: 12, fontWeight: '600' },
+  errorText: { color: colors.danger, fontSize: 13, fontWeight: '600' },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: 20,
-    padding: 18,
+    borderRadius: 22,
+    padding: 20,
     borderWidth: 1,
-    borderColor: '#F0EFF4',
+    borderColor: colors.line,
   },
-  label: { color: colors.ink, fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  label: { color: colors.ink, fontSize: 12, fontWeight: '700', marginBottom: 6, letterSpacing: 0.1 },
   input: {
     backgroundColor: colors.background,
-    borderRadius: 13,
+    borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 13,
-    fontSize: 14,
+    paddingVertical: 14,
+    fontSize: 15,
     color: colors.ink,
     borderWidth: 1,
     borderColor: colors.line,
@@ -279,14 +276,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   primaryButton: {
-    backgroundColor: colors.green,
-    borderRadius: 14,
-    paddingVertical: 15,
+    backgroundColor: colors.brand,
+    borderRadius: 16,
+    paddingVertical: 16,
     alignItems: 'center',
-    marginTop: 6,
+    marginTop: 8,
   },
   buttonDisabled: { opacity: 0.72 },
   primaryButtonText: { color: colors.surface, fontSize: 15, fontWeight: '800' },
   resendButton: { alignItems: 'center', marginTop: 16 },
-  resendText: { color: colors.greenDark, fontSize: 12, fontWeight: '700' },
+  resendText: { color: colors.brandDark, fontSize: 13, fontWeight: '700' },
 });

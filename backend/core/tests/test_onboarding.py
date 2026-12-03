@@ -21,12 +21,15 @@ def identidad(metadata=None, email='nuevo-negocio@example.com', uid=None):
     )
 
 
-def metadata(nombre_negocio='Café Nuevo', nombre_completo='Ana María Pérez'):
-    return {
+def metadata(nombre_negocio='Café Nuevo', nombre_completo='Ana María Pérez', categoria=None):
+    datos = {
         'benefy_tipo_registro': 'comercial',
         'benefy_nombre_negocio': nombre_negocio,
         'benefy_nombre_completo': nombre_completo,
     }
+    if categoria is not None:
+        datos['benefy_categoria_negocio_id'] = categoria
+    return datos
 
 
 class OnboardingAPITests(TestCase):
@@ -72,6 +75,51 @@ class OnboardingAPITests(TestCase):
             response.data['contexto']['negocios'][0]['plan']['codigo'], 'free',
         )
         self.assertTrue(response.data['contexto']['puede_portal'])
+
+    def test_la_categoria_del_registro_se_aplica_al_negocio(self):
+        categoria = models.CategoriaNegocio.objects.create(nombre='Cafetería')
+        identity = identidad(metadata(categoria=categoria.pk))
+        response = self.completar(identity)
+        self.assertEqual(response.status_code, 200)
+        negocio = models.Negocio.objects.get(pk=response.data['negocio_id'])
+        self.assertEqual(negocio.categoria_id, categoria.pk)
+
+    def test_categoria_invalida_usa_general_sin_bloquear(self):
+        identity = identidad(metadata(categoria='no-es-un-id'))
+        response = self.completar(identity)
+        self.assertEqual(response.status_code, 200)
+        negocio = models.Negocio.objects.get(pk=response.data['negocio_id'])
+        self.assertEqual(negocio.categoria.nombre, 'General')
+
+    def test_reintento_no_sobrescribe_la_categoria_existente(self):
+        usuario = crear_usuario()
+        categoria_original = models.CategoriaNegocio.objects.create(nombre='Original')
+        categoria_nueva = models.CategoriaNegocio.objects.create(nombre='Nueva')
+        negocio = self.negocio_con_dueno(usuario, categoria_original)
+        identity = SupabaseIdentity(
+            uid=usuario.supabase_uid,
+            email=usuario.correo,
+            user_metadata=metadata('Otro nombre', categoria=categoria_nueva.pk),
+        )
+        response = self.completar(identity, usuario)
+        self.assertEqual(response.status_code, 200)
+        negocio.refresh_from_db()
+        self.assertEqual(negocio.categoria_id, categoria_original.pk)
+
+    def negocio_con_dueno(self, usuario, categoria):
+        negocio = models.Negocio.objects.create(
+            nombre='Negocio existente',
+            direccion='Centro',
+            correo=usuario.correo,
+            categoria=categoria,
+        )
+        models.UsuarioNegocio.objects.create(
+            usuario=usuario,
+            negocio=negocio,
+            sucursal=None,
+            rol_comercio='dueno',
+        )
+        return negocio
 
     def test_es_idempotente_ante_reintentos(self):
         identity = identidad(metadata())
@@ -233,6 +281,25 @@ class OnboardingAPITests(TestCase):
         # Un nuevo intento del onboarding tampoco crea un segundo negocio.
         self.completar(identity, usuario)
         self.assertEqual(models.Negocio.objects.count(), 1)
+
+
+class CategoriasPublicasTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.categoria = models.CategoriaNegocio.objects.create(
+            nombre='Panadería',
+            descripcion='Pan y café.',
+        )
+
+    def test_catalogo_publico_no_requiere_autenticacion(self):
+        response = self.client.get('/api/v1/categorias-negocio/publicas/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, [{'id': self.categoria.pk, 'nombre': 'Panadería'}])
+        self.assertIn('max-age=300', response['Cache-Control'])
+
+    def test_catalogo_publico_no_expone_datos_internos(self):
+        response = self.client.get('/api/v1/categorias-negocio/publicas/')
+        self.assertNotIn('descripcion', response.data[0])
 
 
 class OnboardingConcurrenteTests(TransactionTestCase):

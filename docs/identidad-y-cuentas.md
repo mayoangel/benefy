@@ -36,6 +36,14 @@ En Supabase configura el proveedor Email, la confirmación de correo, las URLs d
 redirección del portal y el SMTP. Si se habilita Google, se configura como
 proveedor de Supabase Auth; Firebase queda fuera del flujo.
 
+Para el registro web con OTP, la plantilla **Confirm signup** debe incluir el
+token de 6 dígitos (`{{ .Token }}`). La plantilla puede conservar además
+`{{ .ConfirmationURL }}`; el portal mantiene el retorno a `/login?confirmado=1`
+para los enlaces existentes. No se modifican plantillas ni configuración de
+Supabase desde el código. La recuperación de contraseña sigue usando el enlace
+de `reset password`; si esa plantilla solo incluyera un código, habría que
+planificar su adaptación como tarea independiente.
+
 Variables del backend:
 
 ```dotenv
@@ -79,21 +87,43 @@ navegación; Django vuelve a validar cada petición.
 
 ## Onboarding y accesos
 
-1. `/registro` guarda negocio y responsable en metadatos de Supabase. Son datos
-   iniciales, nunca permisos.
-2. Tras confirmar el correo e iniciar sesión, `AuthProvider` detecta la falta de
+1. `/registro` es un flujo de tres pasos para cuentas comerciales: cuenta,
+   negocio y verificación. Guarda nombre, negocio y
+   `benefy_categoria_negocio_id` en metadatos de Supabase. Son datos iniciales,
+   nunca permisos. La contraseña no se persiste en el navegador.
+2. La verificación web usa el código OTP de 6 dígitos de Supabase como método
+   principal (`verifyOtp`, tipo `signup`) y conserva `emailRedirectTo` para los
+   enlaces de confirmación que ya existan. El código no se guarda en el cliente.
+   Si Supabase indica que el correo ya tiene una cuenta, el registro no promete
+   un código nuevo y ofrece iniciar sesión o recuperar la contraseña.
+3. Tras confirmar el correo e iniciar sesión, `AuthProvider` detecta la falta de
    perfil o membresías y llama a `POST /api/v1/onboarding/comercial/`.
-3. Django crea o recupera perfil, negocio, membresía `dueno` y plan Free en una
-   transacción idempotente asociada al UUID de Auth. Repetir la llamada devuelve
-   el mismo negocio.
-4. El usuario entra a `/portal/negocio/{id}`. Si falla, `/completar-registro`
+4. Django crea o recupera perfil, negocio, membresía `dueno` y plan Free en una
+   transacción idempotente asociada al UUID de Auth. La categoría del negocio se
+   valida contra `CategoriaNegocio`; si falta o ya no existe, se usa `General`.
+   Repetir la llamada devuelve el mismo negocio y no sobrescribe su categoría.
+5. El usuario entra a `/portal/negocio/{id}`. Si falla, `/completar-registro`
    permite reintentar sin otro formulario.
-5. Un consumidor sin registro comercial queda en `/acceso-restringido`;
+6. Un consumidor sin registro comercial queda en `/acceso-restringido`;
    `/registrar-negocio` crea un negocio adicional con su propio Free.
-6. Un invitado se registra con `/registro?invitacion={token}` y acepta en
-   `/invitacion/{token}`; no se le crea un negocio.
-7. `admin_sistema` entra a `/portal/admin`; dueño, supervisor y empleado, a
+7. Un invitado se registra con `/registro?invitacion={token}` en dos pasos
+   (cuenta y verificación), sin crear negocio, y acepta en `/invitacion/{token}`.
+8. `admin_sistema` entra a `/portal/admin`; dueño, supervisor y empleado, a
    `/portal/negocio/{id}` con navegación filtrada por rol.
+
+El propietario de un negocio ve en Inicio el componente de primeros pasos
+alimentado por `GET /api/v1/negocios/{id}/primeros-pasos/`. El endpoint es de
+solo lectura, exige permiso de administración del negocio y calcula:
+información de contacto completa, primera sucursal activa, programa activo
+(puntos o sellos), primera recompensa propia activa —incluida la recompensa meta
+de una tarjeta de sellos— y primera visita válida. No crea recursos ni duplica
+tareas. La interfaz es ocultable y desaparece al completar todas las tareas.
+
+El registro con `?invitacion=token` prefiere el nombre capturado en
+`benefy_nombre_completo` para no pedirlo dos veces. Los términos y la política de
+privacidad siguen siendo un requisito de aceptación, pero no existen todavía
+documentos legales aprobados ni un registro verificable de aceptación en
+backend; ambos quedan como tarea independiente.
 
 `RegistroComercial` e `InvitacionMembresia` no conceden permisos por sí solos:
 la membresía de dueño nace del negocio creado, y la invitación solo se convierte
@@ -102,8 +132,12 @@ en membresía cuando la identidad autenticada coincide con el correo y la acepta
 El contexto se consulta al cargar, al volver a la pestaña y cuando una petición
 devuelve `403`. Si una membresía, negocio o sucursal se desactiva, deja de
 aparecer y las rutas responden `403` o listas vacías. El logout llama a
-`supabase.auth.signOut()` y limpia perfil, contexto y caché; la recuperación usa
-`resetPasswordForEmail` con retorno a `/actualizar-password`.
+`supabase.auth.signOut()` y limpia perfil, contexto y caché. La recuperación usa
+`resetPasswordForEmail` con retorno a `/actualizar-password`; al cambiar la
+contraseña se cierra únicamente la sesión local con
+`supabase.auth.signOut({scope:'local'})`, sin revocar las sesiones de la app
+móvil ni de otros dispositivos. `GET /api/v1/categorias-negocio/publicas/` es la
+única lectura de categorías sin identidad y solo devuelve `id` y `nombre`.
 
 ## Roles y permisos
 

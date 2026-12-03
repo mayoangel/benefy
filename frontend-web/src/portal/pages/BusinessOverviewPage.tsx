@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider.tsx';
@@ -13,7 +13,9 @@ import type {
 } from '../../lib/types.ts';
 import { PortalError, PortalLoading } from '../components/PortalState.tsx';
 import { TopRewardsChart, VisitsTrendChart } from '../components/BusinessCharts.tsx';
-import PlanPanel from '../components/PlanPanel.tsx';
+import OnboardingChecklist from '../components/OnboardingChecklist.tsx';
+
+const PlanPanel = lazy(() => import('../components/PlanPanel.tsx'));
 import { PortalIcon, PortalMetric } from '../components/PortalUI.tsx';
 import { usePlan } from '../hooks/usePlan.ts';
 import { useRequestGuard } from '../hooks/useRequestGuard.ts';
@@ -487,6 +489,10 @@ export default function BusinessOverviewPage() {
 
   return (
     <section className="portal-page">
+      <OnboardingChecklist
+        businessId={id}
+        businessName={membresia.negocio.nombre}
+      />
       <div className="portal-panel portal-period-toolbar">
         <div className="portal-period-controls">
           <div className="portal-period-presets" role="group" aria-label="Periodos rápidos">
@@ -911,7 +917,11 @@ export default function BusinessOverviewPage() {
             </article>
           </div>
 
-          {plan ? <PlanPanel plan={plan} /> : null}
+          {plan ? (
+            <Suspense fallback={null}>
+              <PlanPanel plan={plan} />
+            </Suspense>
+          ) : null}
         </>
       ) : null}
     </section>
