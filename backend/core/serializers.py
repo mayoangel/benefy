@@ -7,6 +7,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from core import models
+from core.serializers_lealtad import CuponAlianzaMixin
 from core.services import planes, supabase_storage
 
 
@@ -949,6 +950,15 @@ class RecompensaAlianzaSerializer(serializers.ModelSerializer):
             "fecha_expiracion",
             "vigencia_dias",
             "cantidad_disponible",
+            "modalidad_alianza",
+            "negocio_fuente",
+            "frecuencia_obtencion",
+            "maximo_por_cliente",
+            "ambito_canje",
+            "sucursales_autorizadas",
+            "campana_inicio",
+            "campana_fin",
+            "aprobacion_fuente",
         ]
 
 
@@ -1087,6 +1097,8 @@ def validar_recompensa(attrs, instance=None):
     es_meta = valor("es_meta", False)
     fecha_expiracion = valor("fecha_expiracion")
     vigencia_dias = valor("vigencia_dias")
+    modalidad_alianza = valor("modalidad_alianza")
+    es_alianza_ab = modalidad_alianza in ("visita", "puntos")
 
     if dinamica is not None and alianza is not None:
         raise serializers.ValidationError(
@@ -1137,7 +1149,7 @@ def validar_recompensa(attrs, instance=None):
             raise serializers.ValidationError({
                 "fecha_expiracion": "La recompensa no puede vencer después de su dinámica."
             })
-    if alianza is not None:
+    if alianza is not None and not es_alianza_ab:
         if fecha_expiracion is not None and fecha_expiracion > alianza.fecha_fin:
             raise serializers.ValidationError({
                 "fecha_expiracion": "La recompensa no puede vencer después de la alianza."
@@ -1162,6 +1174,13 @@ def validar_recompensa(attrs, instance=None):
 
 
 class RecompensaAlianzaSerializerCreate(serializers.ModelSerializer):
+    negocio_fuente = serializers.PrimaryKeyRelatedField(
+        queryset=models.Negocio.objects.all(), required=False, allow_null=True,
+    )
+    sucursales_autorizadas = serializers.PrimaryKeyRelatedField(
+        queryset=models.Sucursal.objects.all(), many=True, required=False,
+    )
+
     class Meta:
         model = models.Recompensa
         fields = [
@@ -1175,6 +1194,14 @@ class RecompensaAlianzaSerializerCreate(serializers.ModelSerializer):
             "fecha_expiracion",
             "vigencia_dias",
             "cantidad_disponible",
+            "modalidad_alianza",
+            "negocio_fuente",
+            "frecuencia_obtencion",
+            "maximo_por_cliente",
+            "ambito_canje",
+            "sucursales_autorizadas",
+            "campana_inicio",
+            "campana_fin",
         ]
 
     def validate_titulo(self, value):
@@ -1184,9 +1211,65 @@ class RecompensaAlianzaSerializerCreate(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        modalidad = attrs.get("modalidad_alianza")
+        if modalidad == "puntos":
+            raise serializers.ValidationError({
+                "modalidad_alianza": (
+                    "La modalidad de puntos se habilitará en una fase posterior."
+                )
+            })
+        if modalidad == "visita" and attrs.get("negocio_fuente") is None:
+            raise serializers.ValidationError({
+                "negocio_fuente": "Indica el negocio que origina la visita."
+            })
+        if (
+            modalidad == "visita"
+            and attrs.get("ambito_canje", "todas") == "seleccionadas"
+            and not attrs.get("sucursales_autorizadas")
+        ):
+            raise serializers.ValidationError({
+                "sucursales_autorizadas": (
+                    "Selecciona al menos una sucursal autorizada."
+                )
+            })
         attrs["alianza"] = self.context["alianza"]
         attrs["negocio"] = self.context["negocio"]
         return validar_recompensa(attrs)
+
+
+class RecompensaAlianzaSerializerUpdate(serializers.ModelSerializer):
+    sucursales_autorizadas = serializers.PrimaryKeyRelatedField(
+        queryset=models.Sucursal.objects.all(), many=True, required=False,
+    )
+
+    class Meta:
+        model = models.Recompensa
+        fields = [
+            "titulo",
+            "descripcion",
+            "terminos_condiciones",
+            "frecuencia_obtencion",
+            "maximo_por_cliente",
+            "cantidad_disponible",
+            "campana_inicio",
+            "campana_fin",
+            "ambito_canje",
+            "sucursales_autorizadas",
+            "status",
+        ]
+
+    def validate_titulo(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("El título no puede estar vacío.")
+        return value
+
+    def validate_maximo_por_cliente(self, value):
+        if value is not None and value <= 0:
+            raise serializers.ValidationError(
+                "El máximo por cliente debe ser mayor que cero."
+            )
+        return value
 
 
 class RecompensaSerializerCreate(serializers.ModelSerializer):
@@ -1526,12 +1609,19 @@ class CuponUsuarioSerializerCreate(serializers.ModelSerializer):
 
 
 #List
-class CuponUsuarioSerializerList(serializers.ModelSerializer):
+class CuponUsuarioSerializerList(CuponAlianzaMixin, serializers.ModelSerializer):
     usuario_correo = serializers.EmailField(source="usuario.correo", read_only=True)
     negocio_nombre = serializers.SerializerMethodField()
     negocio_slug = serializers.SerializerMethodField()
     negocio_logo_url = serializers.SerializerMethodField()
     negocio_banner_url = serializers.URLField(source="negocio.banner_url", read_only=True, allow_null=True)
+    es_alianza = serializers.SerializerMethodField()
+    es_alianza_visita = serializers.SerializerMethodField()
+    negocio_puntos_origen = serializers.SerializerMethodField()
+    negocio_aliado_origen = serializers.SerializerMethodField()
+    visita_origen = serializers.IntegerField(
+        source="visita_origen_id", read_only=True, allow_null=True,
+    )
 
     class Meta:
         model = models.CuponUsuario
@@ -1556,6 +1646,12 @@ class CuponUsuarioSerializerList(serializers.ModelSerializer):
             "costo_pagado",
             "fecha_emision",
             "fecha_expiracion",
+            "es_alianza",
+            "es_alianza_visita",
+            "negocio_puntos_origen",
+            "negocio_aliado_origen",
+            "visita_origen",
+            "canje_snapshot",
         ]
 
     def get_negocio_nombre(self, obj):

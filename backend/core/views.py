@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 
 from core import models, permissions, serializers, throttling
 from core.access import ResourceAccessMixin, authorize_write, programar_limpieza_avatar
-from core.services import cuentas, notificaciones, supabase_storage
+from core.services import alianzas, cuentas, notificaciones, supabase_storage
 from core.services.lealtad import cupones
 
 logger = logging.getLogger(__name__)
@@ -387,6 +387,35 @@ class RecompensaUpdateAPIView(ResourceAccessMixin, generics.UpdateAPIView):
     queryset = models.Recompensa.objects.all()
     serializer_class = serializers.RecompensaSerializerUpdate
 
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.modalidad_alianza == 'visita':
+            # Los beneficios A se editan con lock, validación y evento de alianza.
+            no_permitidos = (
+                set(request.data.keys())
+                - alianzas.CAMPOS_EDITABLES_RECOMPENSA_ALIANZA
+            )
+            if no_permitidos:
+                raise alianzas.ErrorAlianza(
+                    'Campos no editables: ' + ', '.join(sorted(no_permitidos)) + '.',
+                    codigo='campo_inmutable',
+                )
+            serializer = serializers.RecompensaAlianzaSerializerUpdate(
+                instance,
+                data=request.data,
+                partial=request.method == 'PATCH',
+            )
+            serializer.is_valid(raise_exception=True)
+            recompensa = alianzas.actualizar_recompensa_alianza(
+                usuario=request.user,
+                recompensa_id=instance.pk,
+                datos=serializer.validated_data,
+            )
+            return Response(
+                serializers.RecompensaAlianzaSerializer(recompensa).data,
+            )
+        return super().update(request, *args, **kwargs)
+
 
 class RecompensaDeleteAPIView(ResourceAccessMixin, generics.DestroyAPIView):
     queryset = models.Recompensa.objects.all()
@@ -464,7 +493,14 @@ class CuponUsuarioListAPIView(ResourceAccessMixin, generics.ListAPIView):
                 cupones.expirar_cupones(usuario=user)
                 for negocio in permissions.negocios_administrados(user):
                     cupones.expirar_cupones(negocio=negocio)
-        return super().get_queryset().select_related('negocio', 'recompensa', 'usuario')
+        return super().get_queryset().select_related(
+            'negocio',
+            'recompensa',
+            'recompensa__negocio_fuente',
+            'negocio_puntos_origen',
+            'visita_origen__negocio',
+            'usuario',
+        )
 
 
 class CuponUsuarioDetailAPIView(ResourceAccessMixin, generics.RetrieveAPIView):

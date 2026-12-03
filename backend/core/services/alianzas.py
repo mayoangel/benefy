@@ -1,5 +1,6 @@
 """Reglas de negocio para propuestas, aceptación y beneficios de alianzas."""
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -7,6 +8,21 @@ from rest_framework.exceptions import APIException
 
 from core import models, permissions
 from core.services import planes
+
+
+CAMPOS_EDITABLES_RECOMPENSA_ALIANZA = frozenset({
+    'titulo',
+    'descripcion',
+    'terminos_condiciones',
+    'frecuencia_obtencion',
+    'maximo_por_cliente',
+    'cantidad_disponible',
+    'campana_inicio',
+    'campana_fin',
+    'ambito_canje',
+    'sucursales_autorizadas',
+    'status',
+})
 
 
 class ErrorAlianza(APIException):
@@ -328,6 +344,107 @@ def finalizar_alianza(*, usuario, alianza_id, ahora=None):
     return alianza
 
 
+def _otro_participante(alianza, negocio):
+    if negocio.pk == alianza.negocio1_id:
+        return alianza.negocio2
+    if negocio.pk == alianza.negocio2_id:
+        return alianza.negocio1
+    return None
+
+
+def _validar_sucursales_emisor(emisor, sucursales):
+    if any(sucursal.pk is None for sucursal in sucursales):
+        raise ErrorAlianza('Una de las sucursales indicadas no es válida.')
+    ids = {sucursal.pk for sucursal in sucursales}
+    if not ids:
+        return
+    if models.Sucursal.objects.filter(
+        pk__in=ids, negocio=emisor,
+    ).count() != len(ids):
+        raise ErrorAlianza(
+            'Todas las sucursales autorizadas deben pertenecer al negocio emisor.',
+            codigo='sucursal_invalida',
+        )
+
+
+def _validar_campana(alianza, datos):
+    inicio = datos.get('campana_inicio')
+    fin = datos.get('campana_fin')
+    if inicio is not None and fin is not None and inicio >= fin:
+        raise ErrorAlianza(
+            'La campaña debe iniciar antes de su fecha de fin.',
+            codigo='campana_invalida',
+        )
+    if inicio is not None and inicio < alianza.fecha_inicio:
+        raise ErrorAlianza(
+            'La campaña no puede iniciar antes que la alianza.',
+            codigo='campana_invalida',
+        )
+    if fin is not None and fin > alianza.fecha_fin:
+        raise ErrorAlianza(
+            'La campaña no puede terminar después de la alianza.',
+            codigo='campana_invalida',
+        )
+
+
+def _validar_beneficio_visita(alianza, emisor, datos, sucursales):
+    fuente = datos.get('negocio_fuente')
+    if fuente is None:
+        raise ErrorAlianza(
+            'Indica el negocio que origina la visita.',
+            codigo='negocio_fuente_invalido',
+        )
+    otro = _otro_participante(alianza, emisor)
+    if otro is None or fuente.pk != otro.pk:
+        raise ErrorAlianza(
+            'El negocio fuente debe ser el otro participante de la alianza.',
+            codigo='negocio_fuente_invalido',
+        )
+    if not fuente.status:
+        raise ErrorAlianza(
+            'El negocio fuente debe estar activo.',
+            codigo='negocio_fuente_invalido',
+            status_code=409,
+        )
+    frecuencia = datos.get('frecuencia_obtencion', 'unica')
+    if frecuencia not in dict(models.FRECUENCIAS_OBTENCION):
+        raise ErrorAlianza(
+            'La frecuencia de obtención no es válida.',
+            codigo='configuracion_invalida',
+        )
+    maximo = datos.get('maximo_por_cliente')
+    if maximo is not None and maximo <= 0:
+        raise ErrorAlianza(
+            'El máximo por cliente debe ser mayor que cero.',
+            codigo='configuracion_invalida',
+        )
+    stock = datos.get('cantidad_disponible')
+    if stock is not None and stock < 0:
+        raise ErrorAlianza(
+            'Las existencias no pueden ser negativas.',
+            codigo='configuracion_invalida',
+        )
+    ambito = datos.get('ambito_canje', 'todas')
+    if ambito not in dict(models.AMBITOS_CANJE):
+        raise ErrorAlianza(
+            'El ámbito de canje no es válido.',
+            codigo='configuracion_invalida',
+        )
+    if ambito == 'seleccionadas':
+        if not sucursales:
+            raise ErrorAlianza(
+                'Selecciona al menos una sucursal autorizada.',
+                codigo='sucursal_invalida',
+            )
+        _validar_sucursales_emisor(emisor, sucursales)
+    elif sucursales:
+        raise ErrorAlianza(
+            'Con ámbito de todas las sucursales no debes indicar sucursales autorizadas.',
+            codigo='sucursal_invalida',
+        )
+    _validar_campana(alianza, datos)
+
+
 @transaction.atomic
 def crear_recompensa(*, usuario, alianza, negocio, datos):
     if not puede_ver(usuario, alianza):
@@ -358,13 +475,141 @@ def crear_recompensa(*, usuario, alianza, negocio, datos):
     datos = dict(datos)
     datos.pop('alianza', None)
     datos.pop('negocio', None)
+    sucursales = list(datos.pop('sucursales_autorizadas', None) or [])
+    modalidad = datos.get('modalidad_alianza')
+    if modalidad == 'puntos':
+        raise ErrorAlianza(
+            'La modalidad de puntos se habilitará en una fase posterior.',
+            codigo='modalidad_no_disponible',
+            status_code=409,
+        )
+    if modalidad == 'visita':
+        if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
+            raise ErrorAlianza(
+                'La modalidad de beneficios por visita no está habilitada.',
+                codigo='funcionalidad_no_disponible',
+                status_code=403,
+            )
+        _validar_beneficio_visita(alianza, negocio, datos, sucursales)
+        datos['costo_desbloqueo'] = 0
+        datos['aprobacion_fuente'] = 'no_requerida'
     recompensa = models.Recompensa.objects.create(
         alianza=alianza,
         negocio=negocio,
         **datos,
     )
+    if modalidad == 'visita' and recompensa.ambito_canje == 'seleccionadas':
+        recompensa.sucursales_autorizadas.set(sucursales)
     _registrar_evento(
         alianza, 'recompensa', usuario,
         f'Beneficio “{recompensa.titulo}” agregado para {negocio.nombre}.',
+    )
+    return recompensa
+
+
+@transaction.atomic
+def actualizar_recompensa_alianza(*, usuario, recompensa_id, datos):
+    """Edita un beneficio A con bloqueo, validación y evento de auditoría."""
+    recompensa = models.Recompensa.objects.select_for_update(
+        of=('self',),
+    ).select_related(
+        'negocio', 'negocio_fuente', 'alianza',
+    ).filter(pk=recompensa_id).first()
+    if recompensa is None or recompensa.modalidad_alianza != 'visita':
+        raise ErrorAlianza(
+            'El beneficio de alianza no existe.',
+            codigo='recompensa_no_encontrada',
+            status_code=404,
+        )
+    _validar_dueno(usuario, recompensa.negocio)
+
+    datos = dict(datos)
+    no_permitidos = set(datos) - CAMPOS_EDITABLES_RECOMPENSA_ALIANZA
+    if no_permitidos:
+        raise ErrorAlianza(
+            'Campos no editables: ' + ', '.join(sorted(no_permitidos)) + '.',
+            codigo='campo_inmutable',
+        )
+
+    alianza = recompensa.alianza
+    if 'frecuencia_obtencion' in datos and (
+        datos['frecuencia_obtencion'] not in dict(models.FRECUENCIAS_OBTENCION)
+    ):
+        raise ErrorAlianza(
+            'La frecuencia de obtención no es válida.',
+            codigo='configuracion_invalida',
+        )
+    if 'ambito_canje' in datos and (
+        datos['ambito_canje'] not in dict(models.AMBITOS_CANJE)
+    ):
+        raise ErrorAlianza(
+            'El ámbito de canje no es válido.',
+            codigo='configuracion_invalida',
+        )
+    maximo = datos.get('maximo_por_cliente')
+    if maximo is not None and maximo <= 0:
+        raise ErrorAlianza(
+            'El máximo por cliente debe ser mayor que cero.',
+            codigo='configuracion_invalida',
+        )
+    stock = datos.get('cantidad_disponible')
+    if stock is not None and stock < 0:
+        raise ErrorAlianza(
+            'Las existencias no pueden ser negativas.',
+            codigo='configuracion_invalida',
+        )
+
+    _validar_campana(alianza, {
+        'campana_inicio': datos.get('campana_inicio', recompensa.campana_inicio),
+        'campana_fin': datos.get('campana_fin', recompensa.campana_fin),
+    })
+
+    sucursales = datos.pop('sucursales_autorizadas', None)
+    if sucursales is not None:
+        sucursales = list(sucursales)
+        _validar_sucursales_emisor(recompensa.negocio, sucursales)
+    ambito = datos.get('ambito_canje', recompensa.ambito_canje)
+    if ambito == 'seleccionadas':
+        efectivas = (
+            sucursales if sucursales is not None
+            else list(recompensa.sucursales_autorizadas.all())
+        )
+        if not efectivas:
+            raise ErrorAlianza(
+                'Selecciona al menos una sucursal autorizada.',
+                codigo='sucursal_invalida',
+            )
+    elif sucursales:
+        raise ErrorAlianza(
+            'Con ámbito de todas las sucursales no debes indicar sucursales autorizadas.',
+            codigo='sucursal_invalida',
+        )
+
+    nuevo_status = datos.get('status', recompensa.status)
+    if not recompensa.status and nuevo_status:
+        planes.verificar_capacidad(
+            recompensa.negocio,
+            'recompensas',
+            excluir_ids=[recompensa.pk],
+            accion='reactivar',
+        )
+
+    for campo, valor in datos.items():
+        setattr(recompensa, campo, valor)
+    if datos:
+        recompensa.save(update_fields=list(datos))
+    if sucursales is not None:
+        recompensa.sucursales_autorizadas.set(sucursales)
+
+    desactivado = datos.get('status') is False
+    _registrar_evento(
+        alianza,
+        'beneficio_desactivado' if desactivado else 'beneficio_editado',
+        usuario,
+        (
+            f'Beneficio “{recompensa.titulo}” desactivado.'
+            if desactivado
+            else f'Beneficio “{recompensa.titulo}” actualizado.'
+        ),
     )
     return recompensa

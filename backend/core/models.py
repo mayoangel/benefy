@@ -436,6 +436,8 @@ ACCIONES_ALIANZA = (
     ('rechazo', 'Solicitud rechazada'),
     ('finalizacion', 'Alianza finalizada'),
     ('recompensa', 'Beneficio de alianza creado'),
+    ('beneficio_editado', 'Beneficio de alianza editado'),
+    ('beneficio_desactivado', 'Beneficio de alianza desactivado'),
 )
 
 
