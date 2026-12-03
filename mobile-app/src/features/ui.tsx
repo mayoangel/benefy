@@ -32,7 +32,7 @@ export function Screen({ title, subtitle, children, tabs = false, scroll, header
         </View>
       </SafeAreaView>
       {header}
-      <ScrollView {...scroll} keyboardShouldPersistTaps="handled"
+      <ScrollView {...scroll} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.body, wide && contentWidth]}>
         {children}
       </ScrollView>
@@ -107,31 +107,32 @@ export function Skeleton() {
 export const useUiStyles = createThemedStyles(colors => StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   headerSafeArea: { backgroundColor: colors.panel },
-  header: { minHeight: 62, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.panel },
+  header: { minHeight: 64, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: colors.panel, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   flex: { flex: 1 },
-  title: { color: colors.navy, fontSize: 22, fontWeight: '800' },
+  title: { color: colors.navy, fontSize: 24, fontWeight: '800', letterSpacing: -0.4, lineHeight: 30 },
   heading: { color: colors.navy, fontSize: 17, fontWeight: '800' },
-  muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
-  body: { gap: 14, padding: 16, paddingBottom: 24, width: '100%', maxWidth: 720, alignSelf: 'center' },
+  muted: { color: colors.muted, fontSize: 14, lineHeight: 21 },
+  body: { gap: 16, padding: 20, paddingBottom: 28, width: '100%', maxWidth: 720, alignSelf: 'center' },
   centeredContent: { width: '100%', alignSelf: 'center' },
   standardContent: { maxWidth: 720 },
   expandedContent: { maxWidth: 1120 },
-  card: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, padding: 14, borderRadius: 16, gap: 8 },
+  card: { backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, padding: 16, borderRadius: 18, gap: 10 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   iconButton: { flexDirection: 'row', gap: 8 },
-  button: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, justifyContent: 'center', alignItems: 'center', borderRadius: 12 },
+  button: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, justifyContent: 'center', alignItems: 'center', borderRadius: 14 },
   primary: { backgroundColor: colors.primary },
   quiet: { backgroundColor: colors.subtle },
   danger: { backgroundColor: colors.danger },
   dim: { opacity: 0.55 },
-  buttonText: { color: colors.onPrimary, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  buttonText: { color: colors.onPrimary, fontSize: 15, fontWeight: '800', textAlign: 'center' },
   dangerText: { color: colors.onDanger },
-  quietText: { color: colors.navy, fontSize: 14, fontWeight: '700' },
-  choice: { backgroundColor: colors.subtle, padding: 10, minHeight: 44, justifyContent: 'center', borderRadius: 10 },
+  quietText: { color: colors.navy, fontSize: 15, fontWeight: '800' },
+  choice: { backgroundColor: colors.subtle, padding: 12, minHeight: 46, justifyContent: 'center', borderRadius: 12 },
   selected: { backgroundColor: colors.mint },
   selectedText: { color: colors.onMint },
   skeletons: { gap: 12 },
   skeleton: { borderRadius: 16, backgroundColor: colors.line, height: 100 },
-  field: { minHeight: 46, backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: 10, color: colors.ink, padding: 10 },
+  field: { minHeight: 48, backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, borderRadius: 12, color: colors.ink, padding: 12, fontSize: 15 },
   error: { color: colors.dangerText, fontSize: 14 },
 }));
