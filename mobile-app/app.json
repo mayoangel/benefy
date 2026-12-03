@@ -52,7 +52,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [],
-      "package": "com.dannysthdev.benefy",
+      "package": "tech.benefy.app",
       "versionCode": 1
     },
     "web": {
