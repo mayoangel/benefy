@@ -110,6 +110,27 @@ class SucursalInactiva(ErrorLealtad):
     http_status = 403
 
 
+class SucursalRequerida(ErrorLealtad):
+    """El cupón exige elegir una sucursal autorizada concreta."""
+
+    codigo = "sucursal_requerida"
+    http_status = 400
+
+
+class SucursalNoAutorizada(ErrorLealtad):
+    """La sucursal indicada no forma parte del alcance congelado del cupón."""
+
+    codigo = "sucursal_no_autorizada"
+    http_status = 403
+
+
+class SucursalesNoDisponibles(ErrorLealtad):
+    """Ninguna sucursal autorizada del cupón está disponible para canje."""
+
+    codigo = "sucursales_no_disponibles"
+    http_status = 409
+
+
 class AlianzaVencida(ErrorLealtad):
     """La alianza asociada a la recompensa no está vigente."""
 

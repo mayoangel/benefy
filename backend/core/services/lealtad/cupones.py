@@ -24,7 +24,10 @@ from core.services.lealtad.errores import (
     SinStock,
     SucursalInactiva,
     SucursalInvalida,
+    SucursalNoAutorizada,
     SucursalNoEncontrada,
+    SucursalRequerida,
+    SucursalesNoDisponibles,
 )
 from core.utils.tiempo import ahora_utc
 
@@ -180,8 +183,20 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
         raise
 
 
-def _resolver_sucursal_canje(cupon, sucursal_id):
-    """Valida la sucursal explícita o la deduce solo si es única y está activa."""
+def _normalizar_sucursal_id(sucursal_id):
+    if isinstance(sucursal_id, bool) or not isinstance(sucursal_id, (int, str)):
+        raise SucursalInvalida('La sucursal no es válida.')
+    try:
+        sucursal_pk = int(sucursal_id.strip()) if isinstance(sucursal_id, str) else sucursal_id
+    except (TypeError, ValueError):
+        raise SucursalInvalida('La sucursal no es válida.') from None
+    if sucursal_pk <= 0 or sucursal_pk > 9223372036854775807:
+        raise SucursalInvalida('La sucursal no es válida.')
+    return sucursal_pk
+
+
+def _resolver_sucursal_actual(cupon, sucursal_id):
+    """Comportamiento histórico: cualquier sucursal activa del emisor."""
     if sucursal_id is None:
         activas = list(
             models.Sucursal.objects.filter(
@@ -191,15 +206,7 @@ def _resolver_sucursal_canje(cupon, sucursal_id):
         )
         return activas[0] if len(activas) == 1 else None
 
-    if isinstance(sucursal_id, bool) or not isinstance(sucursal_id, (int, str)):
-        raise SucursalInvalida('La sucursal no es válida.')
-    try:
-        sucursal_pk = int(sucursal_id.strip()) if isinstance(sucursal_id, str) else sucursal_id
-    except (TypeError, ValueError):
-        raise SucursalInvalida('La sucursal no es válida.') from None
-    if sucursal_pk <= 0 or sucursal_pk > 9223372036854775807:
-        raise SucursalInvalida('La sucursal no es válida.')
-
+    sucursal_pk = _normalizar_sucursal_id(sucursal_id)
     sucursal = models.Sucursal.objects.filter(
         pk=sucursal_pk,
         negocio_id=cupon.negocio_id,
@@ -209,6 +216,71 @@ def _resolver_sucursal_canje(cupon, sucursal_id):
     if not sucursal.status:
         raise SucursalInactiva('La sucursal está inactiva.')
     return sucursal
+
+
+def _sucursales_snapshot(cupon):
+    """IDs congelados al emitir; cualquier estructura inválida falla cerrada."""
+    snapshot = cupon.canje_snapshot
+    if not isinstance(snapshot, dict):
+        return None
+    ids = []
+    for fila in snapshot.get('sucursales') or []:
+        if not isinstance(fila, dict):
+            continue
+        try:
+            ids.append(int(fila.get('id')))
+        except (TypeError, ValueError):
+            continue
+    return ids
+
+
+def _resolver_sucursal_snapshot(cupon, sucursal_id):
+    """Aplica el alcance congelado ``seleccionadas`` sin ampliarlo nunca."""
+    ids = _sucursales_snapshot(cupon) or []
+    if sucursal_id is None:
+        activas = list(
+            models.Sucursal.objects.filter(
+                pk__in=ids,
+                negocio_id=cupon.negocio_id,
+                status=True,
+            ).order_by('pk')[:2]
+        )
+        if not activas:
+            raise SucursalesNoDisponibles(
+                'Las sucursales autorizadas del cupón no están disponibles.'
+            )
+        if len(activas) > 1:
+            raise SucursalRequerida(
+                'Este cupón requiere que elijas una de sus sucursales autorizadas.'
+            )
+        return activas[0]
+
+    sucursal_pk = _normalizar_sucursal_id(sucursal_id)
+    if sucursal_pk not in ids:
+        raise SucursalNoAutorizada(
+            'La sucursal indicada no está autorizada para este cupón.'
+        )
+    sucursal = models.Sucursal.objects.filter(
+        pk=sucursal_pk,
+        negocio_id=cupon.negocio_id,
+    ).first()
+    if sucursal is None:
+        raise SucursalNoEncontrada('La sucursal no existe.')
+    if not sucursal.status:
+        raise SucursalInactiva('La sucursal está inactiva.')
+    return sucursal
+
+
+def _resolver_sucursal_canje(cupon, sucursal_id):
+    """Valida la sucursal explícita o la deduce solo si es única y está activa."""
+    snapshot = cupon.canje_snapshot
+    if snapshot is None:
+        return _resolver_sucursal_actual(cupon, sucursal_id)
+    if isinstance(snapshot, dict) and snapshot.get('ambito') == 'todas':
+        return _resolver_sucursal_actual(cupon, sucursal_id)
+    # ``seleccionadas`` (o un snapshot corrupto) siempre falla cerrado: no se
+    # amplía el alcance a todas las sucursales del emisor.
+    return _resolver_sucursal_snapshot(cupon, sucursal_id)
 
 
 def canjear_cupon(*, usuario, cupon_uuid, sucursal_id=None, ahora=None):
@@ -229,7 +301,8 @@ def canjear_cupon(*, usuario, cupon_uuid, sucursal_id=None, ahora=None):
             cupon = models.CuponUsuario.objects.select_for_update(
                 of=('self',),
             ).select_related(
-                'recompensa', 'negocio',
+                'recompensa', 'negocio', 'negocio_puntos_origen',
+                'visita_origen__negocio', 'recompensa__negocio_fuente',
             ).filter(uuid=cupon_uuid).first()
             if cupon is None:
                 raise CuponNoEncontrado('El cupón no existe.')
