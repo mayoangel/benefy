@@ -2,6 +2,7 @@ import { createThemedStyles, themePreferences, useBenefyTheme } from '../theme';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { launchImageLibraryAsync } from 'expo-image-picker';
+import { useCameraPermissions } from 'expo-camera';
 import {
   useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentRef,
 } from 'react';
@@ -130,7 +131,7 @@ export function ProfileScreen() {
 
     <Card>
       <ProfileAction icon="settings" label="Configuración"
-        detail="Notificaciones y privacidad" onPress={() => router.push('/settings')} />
+        detail="Permisos y privacidad" onPress={() => router.push('/settings')} />
     </Card>
 
     <Card>
@@ -451,6 +452,8 @@ export function SettingsScreen() {
       <Heading>Preferencias</Heading>
       <ProfileAction icon="notifications-none" label="Notificaciones" onPress={() => router.push('/notification-settings')} />
       <View style={profileStyles.divider} />
+      <ProfileAction icon="photo-camera" label="Cámara" onPress={() => router.push('/camera-settings')} />
+      <View style={profileStyles.divider} />
       <ProfileAction icon="lock-outline" label="Privacidad" onPress={() => router.push('/privacy')} />
     </Card>
     <Card>
@@ -458,6 +461,69 @@ export function SettingsScreen() {
       <ProfileAction icon="description" label="Documentos legales" onPress={() => router.push('/legal')} />
       <View style={profileStyles.divider} />
       <ProfileAction icon="info-outline" label="Acerca de" detail={`Versión ${version}`} onPress={() => router.push('/about')} />
+    </Card>
+  </Screen>;
+}
+
+export function CameraSettingsScreen() {
+  const [permission, requestPermission, refreshPermission] = useCameraPermissions();
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setError('');
+    try {
+      await refreshPermission();
+    } catch {
+      setError('No se pudo consultar el permiso de cámara.');
+    }
+  }, [refreshPermission]);
+
+  useFocusEffect(useCallback(() => {
+    void refresh();
+  }, [refresh]));
+
+  const request = async () => {
+    setPending(true);
+    setError('');
+    try {
+      const result = await requestPermission();
+      if (!result.granted) {
+        setError(result.canAskAgain
+          ? 'No se concedió el permiso. Puedes intentarlo de nuevo.'
+          : 'El permiso está bloqueado. Actívalo desde los ajustes del sistema.');
+      }
+    } catch {
+      setError('No se pudo solicitar acceso a la cámara.');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const openSettings = () => void Linking.openSettings().catch(() => {
+    setError('No se pudieron abrir los ajustes del sistema.');
+  });
+
+  return <Screen title="Permiso de cámara">
+    {!permission && error === '' && <Skeleton />}
+    {error !== '' && <Notice title={error} retry={() => void refresh()} />}
+    {permission && <Card>
+      <Heading>{permission.granted ? 'Cámara habilitada' : 'Cámara deshabilitada'}</Heading>
+      <Copy>{permission.granted
+        ? 'Benefy puede leer el código QR de los comercios. No se guardan fotos ni videos.'
+        : permission.canAskAgain
+          ? 'Activa el permiso para escanear el código QR de los comercios.'
+          : 'El permiso está bloqueado en Android. Ábrelo desde los ajustes del sistema.'}</Copy>
+      {permission.granted
+        ? <Button label="Ajustes del sistema" kind="quiet" onPress={openSettings} />
+        : permission.canAskAgain
+          ? <Button label={pending ? 'Solicitando…' : 'Permitir cámara'} icon="photo-camera"
+              onPress={() => void request()} disabled={pending} />
+          : <Button label="Abrir ajustes" icon="settings" onPress={openSettings} />}
+    </Card>}
+    <Card>
+      <Heading>Para qué se usa</Heading>
+      <Copy>La cámara solo se usa para leer el código QR del comercio al registrar una visita. Benefy no guarda fotos ni video.</Copy>
     </Card>
   </Screen>;
 }

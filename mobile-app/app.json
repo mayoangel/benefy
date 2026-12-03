@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "mobile-app",
+    "name": "Benefy",
     "slug": "mobile-app",
     "version": "1.0.0",
     "scheme": "benefy",
@@ -20,7 +20,6 @@
         "expo-image-picker",
         {
           "photosPermission": "Benefy accede a tus fotos para que puedas elegir tu imagen de perfil.",
-          "cameraPermission": false,
           "microphonePermission": false
         }
       ],
@@ -40,7 +39,8 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [],
-      "package": "com.dannysthdev.benefy"
+      "package": "com.dannysthdev.benefy",
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -52,9 +52,9 @@
         }
       },
       "eas": {
-        "projectId": "b3c7e586-28e6-471e-808e-c1981c48cdb1"
+        "projectId": "cfdcef25-2091-47f6-a465-19dbf1b72049"
       }
     },
-    "owner": "dannysthdev"
+    "owner": "angelsayz"
   }
 }
