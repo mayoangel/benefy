@@ -277,13 +277,20 @@ class CatalogoAPIView(APIView):
         recompensas_aliadas = models.Recompensa.objects.none()
         if settings.BENEFY_ALIANZAS_AB:
             recompensas_aliadas = models.Recompensa.objects.select_related(
-                'negocio', 'alianza',
+                'negocio', 'negocio_fuente', 'alianza',
             ).prefetch_related('sucursales_autorizadas').filter(
-                modalidad_alianza='visita',
+                modalidad_alianza__in=('visita', 'puntos'),
                 negocio_fuente=negocio,
                 status=True,
                 negocio__status=True,
-                aprobacion_fuente='no_requerida',
+            ).filter(
+                Q(
+                    modalidad_alianza='visita',
+                    aprobacion_fuente='no_requerida',
+                ) | Q(
+                    modalidad_alianza='puntos',
+                    aprobacion_fuente='aprobada',
+                ),
             ).filter(
                 alianza__status='activa',
                 alianza__fecha_inicio__lte=ahora,
@@ -353,11 +360,16 @@ class AdquirirCuponAPIView(APIView):
             )
         except ErrorLealtad as exc:
             return _error(exc)
+        negocio_saldo = (
+            cupon.negocio_puntos_origen
+            if cupon.negocio_puntos_origen_id
+            else cupon.negocio
+        )
         return Response({
             'cupon': CuponLealtadSerializer(cupon).data,
             'saldo_restante': puntos.saldo_actual(
-                request.user, cupon.negocio,
-            ) if cupon.negocio_id else None,
+                request.user, negocio_saldo,
+            ) if negocio_saldo is not None else None,
         }, status=201 if creado else 200)
 
 

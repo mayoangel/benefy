@@ -68,6 +68,13 @@ class BeneficioNoAdquirible(ErrorLealtad):
     http_status = 409
 
 
+class LimiteObtencionAlcanzado(ErrorLealtad):
+    """El cliente agotó la frecuencia o el máximo de obtenciones del beneficio."""
+
+    codigo = "limite_obtencion_alcanzado"
+    http_status = 409
+
+
 class CuponNoEncontrado(ErrorLealtad):
     """El cupón no existe."""
 

@@ -18,6 +18,7 @@ from core.services.lealtad.errores import (
     CuponNoDisponible,
     CuponNoEncontrado,
     IdempotenciaInvalida,
+    LimiteObtencionAlcanzado,
     NegocioInactivo,
     RecompensaInactiva,
     RecompensaVencida,
@@ -64,6 +65,55 @@ def _validar_recompensa(recompensa, ahora):
         raise SinStock('La recompensa no tiene existencias disponibles.')
 
 
+def _validar_beneficio_puntos(usuario, recompensa, ahora):
+    """Revalida una recompensa B bajo los bloqueos de saldo y recompensa.
+
+    Importa los helpers de la modalidad A de forma diferida para evitar el
+    ciclo ``alianzas -> cupones -> alianzas``.
+    """
+    from core.services.lealtad import alianzas as alianzas_lealtad
+
+    if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
+        raise BeneficioNoAdquirible(
+            'La modalidad de beneficios con puntos no está habilitada.'
+        )
+    if recompensa.modalidad_alianza != 'puntos':
+        raise BeneficioNoAdquirible(
+            'El beneficio de alianza no se adquiere directamente con puntos.'
+        )
+    if recompensa.aprobacion_fuente != 'aprobada':
+        raise BeneficioNoAdquirible(
+            'El negocio que aporta los puntos aún no aprobó este beneficio.'
+        )
+    _validar_recompensa(recompensa, ahora)
+
+    alianza = recompensa.alianza
+    fuente = recompensa.negocio_fuente
+    if fuente is None:
+        raise ConfiguracionInvalida(
+            'El beneficio de alianza no tiene un negocio fuente configurado.'
+        )
+    if not fuente.status:
+        raise NegocioInactivo('El negocio que aporta los puntos está inactivo.')
+    participantes = {alianza.negocio1_id, alianza.negocio2_id}
+    if (
+        recompensa.negocio_id not in participantes
+        or fuente.pk not in participantes
+        or fuente.pk == recompensa.negocio_id
+    ):
+        raise BeneficioNoAdquirible(
+            'El beneficio no pertenece a los participantes de la alianza.'
+        )
+    if recompensa.campana_inicio and recompensa.campana_inicio > ahora:
+        raise RecompensaVencida('La campaña del beneficio aún no inicia.')
+    if recompensa.campana_fin and recompensa.campana_fin < ahora:
+        raise RecompensaVencida('La campaña del beneficio ya finalizó.')
+    if alianzas_lealtad._limite_alcanzado(usuario, recompensa, ahora):
+        raise LimiteObtencionAlcanzado(
+            'Ya alcanzaste el límite de obtenciones de este beneficio.'
+        )
+
+
 def _calcular_expiracion(recompensa, ahora):
     if recompensa.vigencia_dias:
         expiracion = ahora + timedelta(days=recompensa.vigencia_dias)
@@ -108,12 +158,35 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
             )
         return existente, False
 
+    # Lectura previa sin bloqueo solo para decidir el orden de bloqueo. La
+    # modalidad de un beneficio de alianza no es editable, así que no puede
+    # cambiar entre esta lectura y el bloqueo de la fila. Todo ocurre dentro de
+    # la misma transacción para que el bloqueo preventivo del saldo se retenga.
     try:
         with transaction.atomic():
+            previa = models.Recompensa.objects.select_related(
+                'negocio_fuente',
+            ).filter(pk=recompensa_id).first()
+            if previa is None:
+                raise models.Recompensa.DoesNotExist
+            if previa.modalidad_alianza == 'puntos':
+                if not getattr(settings, 'BENEFY_ALIANZAS_AB', False):
+                    raise BeneficioNoAdquirible(
+                        'La modalidad de beneficios con puntos no está habilitada.'
+                    )
+                if previa.negocio_fuente_id is None:
+                    raise ConfiguracionInvalida(
+                        'El beneficio de alianza no tiene un negocio fuente configurado.'
+                    )
+                # Orden de bloqueo fijado: saldo del negocio fuente Y antes que
+                # la recompensa X. Así la adquisición B comparte el orden de la
+                # visita (saldo Y -> recompensa X) y no se produce un ciclo ABBA.
+                puntos.bloquear_saldo(usuario, previa.negocio_fuente)
+
             recompensa = models.Recompensa.objects.select_for_update(
                 of=('self',),
             ).select_related(
-                'negocio', 'dinamica', 'alianza',
+                'negocio', 'dinamica', 'alianza', 'negocio_fuente',
             ).get(pk=recompensa_id)
 
             # Segunda comprobación tras el bloqueo: otra petición pudo ganar.
@@ -125,17 +198,25 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
                     )
                 return existente, False
 
-            if recompensa.modalidad_alianza in ('visita', 'puntos'):
-                raise BeneficioNoAdquirible(
-                    'Este beneficio de alianza se obtiene por visita o con puntos, '
-                    'no mediante adquisición directa.'
+            if recompensa.modalidad_alianza == 'puntos':
+                _validar_beneficio_puntos(usuario, recompensa, ahora)
+                expiracion = _calcular_expiracion(recompensa, ahora)
+                fuente = recompensa.negocio_fuente
+                negocio = recompensa.negocio
+                origen = 'alianza_puntos'
+            else:
+                if recompensa.modalidad_alianza == 'visita':
+                    raise BeneficioNoAdquirible(
+                        'Este beneficio de alianza se obtiene por visita, '
+                        'no mediante adquisición directa.'
+                    )
+                _validar_recompensa(recompensa, ahora)
+                expiracion = _calcular_expiracion(recompensa, ahora)
+                negocio = recompensa.negocio or (
+                    recompensa.dinamica.negocio if recompensa.dinamica_id else None
                 )
-
-            _validar_recompensa(recompensa, ahora)
-            expiracion = _calcular_expiracion(recompensa, ahora)
-            negocio = recompensa.negocio or (
-                recompensa.dinamica.negocio if recompensa.dinamica_id else None
-            )
+                fuente = None
+                origen = 'puntos'
             if negocio is None:
                 raise ConfiguracionInvalida('La recompensa no tiene un negocio asociado.')
 
@@ -143,26 +224,38 @@ def adquirir_cupon(*, usuario, recompensa_id, clave_idempotencia, ahora=None):
                 recompensa.cantidad_disponible -= 1
                 recompensa.save(update_fields=['cantidad_disponible'])
 
-            cupon = models.CuponUsuario.objects.create(
-                usuario=usuario,
-                recompensa=recompensa,
-                negocio=negocio,
-                origen='puntos',
-                status='disponible',
-                fecha_expiracion=expiracion,
-                titulo_beneficio=recompensa.titulo,
-                descripcion_beneficio=recompensa.descripcion,
-                tipo_beneficio=recompensa.tipo,
-                descuento_beneficio=recompensa.descuento,
-                condiciones_beneficio=recompensa.terminos_condiciones,
-                costo_pagado=recompensa.costo_desbloqueo,
-                clave_idempotencia=clave,
-            )
+            datos_cupon = {
+                'usuario': usuario,
+                'recompensa': recompensa,
+                'negocio': negocio,
+                'status': 'disponible',
+                'fecha_expiracion': expiracion,
+                'titulo_beneficio': recompensa.titulo,
+                'descripcion_beneficio': recompensa.descripcion,
+                'tipo_beneficio': recompensa.tipo,
+                'descuento_beneficio': recompensa.descuento,
+                'condiciones_beneficio': recompensa.terminos_condiciones,
+                'costo_pagado': recompensa.costo_desbloqueo,
+                'clave_idempotencia': clave,
+            }
+            if origen == 'alianza_puntos':
+                from core.services.lealtad.alianzas import _canje_snapshot
+
+                datos_cupon.update(
+                    origen=origen,
+                    negocio_puntos_origen=fuente,
+                    visita_origen=None,
+                    canje_snapshot=_canje_snapshot(recompensa),
+                )
+            else:
+                datos_cupon['origen'] = origen
+            cupon = models.CuponUsuario.objects.create(**datos_cupon)
 
             if recompensa.costo_desbloqueo:
+                negocio_puntos = fuente if origen == 'alianza_puntos' else negocio
                 puntos.consumir_puntos(
                     usuario=usuario,
-                    negocio=negocio,
+                    negocio=negocio_puntos,
                     cantidad=recompensa.costo_desbloqueo,
                     referencia=f'adquisicion:{clave}',
                     cupon=cupon,

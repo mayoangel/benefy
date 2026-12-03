@@ -181,6 +181,17 @@ def notificar_cupon(*, usuario, negocio, cupon):
                 f'Obtuviste "{beneficio}" de {nombre_negocio} como beneficio '
                 'de alianza. Ya está disponible en tu billetera.'
             )
+        elif getattr(cupon, 'origen', '') == 'alianza_puntos':
+            fuente = getattr(cupon, 'negocio_puntos_origen', None)
+            nombre_fuente = (
+                (getattr(fuente, 'nombre', '') or '').strip()
+                or 'tu negocio aliado'
+            )
+            titulo = f'Cupón de alianza: {beneficio}'
+            cuerpo = (
+                f'Adquiriste "{beneficio}" en {nombre_negocio} con tus puntos '
+                f'de {nombre_fuente}. Ya está disponible en tu billetera.'
+            )
         else:
             titulo = f'Cupón disponible: {beneficio}'
             cuerpo = (

@@ -12,7 +12,7 @@ from core.services.lealtad.errores import (
 from core.utils.tiempo import ahora_utc
 
 
-def _bloquear_saldo(usuario, negocio):
+def bloquear_saldo(usuario, negocio):
     """Crea el saldo si no existe y lo bloquea para la transacción actual."""
     models.SaldoPuntos.objects.bulk_create(
         [models.SaldoPuntos(usuario=usuario, negocio=negocio)],
@@ -109,7 +109,7 @@ def otorgar_puntos(
         raise ValueError('La cantidad de puntos debe ser mayor que cero.')
     ahora = ahora or ahora_utc()
     with transaction.atomic():
-        saldo = _bloquear_saldo(usuario, negocio)
+        saldo = bloquear_saldo(usuario, negocio)
         lote = models.LotePuntos.objects.create(
             usuario=usuario,
             negocio=negocio,
@@ -148,7 +148,7 @@ def consumir_puntos(
         raise ValueError('La cantidad de puntos debe ser mayor que cero.')
     ahora = ahora or ahora_utc()
     with transaction.atomic():
-        saldo = _bloquear_saldo(usuario, negocio)
+        saldo = bloquear_saldo(usuario, negocio)
         expirar_puntos(usuario=usuario, negocio=negocio, ahora=ahora)
         saldo.refresh_from_db()
         if saldo.saldo_actual < cantidad:

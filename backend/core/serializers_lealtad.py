@@ -253,7 +253,7 @@ class CatalogoRecompensaSerializer(serializers.ModelSerializer):
 
 
 class RecompensaAliadaSerializer(serializers.ModelSerializer):
-    """Beneficio modalidad A ofrecido por un aliado, con contrato comercial."""
+    """Beneficio de alianza A/B ofrecido por un aliado, con contrato comercial."""
 
     modalidad = serializers.CharField(source='modalidad_alianza', read_only=True)
     emisor = serializers.SerializerMethodField()
@@ -272,7 +272,7 @@ class RecompensaAliadaSerializer(serializers.ModelSerializer):
             'frecuencia_texto', 'maximo_por_cliente', 'vigencia_dias',
             'fecha_expiracion', 'campana_inicio', 'campana_fin',
             'ambito_canje', 'sucursales_autorizadas', 'terminos_condiciones',
-            'cantidad_disponible', 'estado_disponibilidad',
+            'cantidad_disponible', 'costo_desbloqueo', 'estado_disponibilidad',
         ]
 
     def get_emisor(self, obj):
@@ -286,7 +286,12 @@ class RecompensaAliadaSerializer(serializers.ModelSerializer):
         return {'id': obj.negocio_id, 'nombre': obj.negocio.nombre}
 
     def get_negocio_puntos(self, obj):
-        return None
+        if obj.modalidad_alianza != 'puntos' or obj.negocio_fuente_id is None:
+            return None
+        return {
+            'id': obj.negocio_fuente_id,
+            'nombre': obj.negocio_fuente.nombre,
+        }
 
     def get_frecuencia_texto(self, obj):
         return {
