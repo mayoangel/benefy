@@ -44,20 +44,24 @@ def _detalle_emisiones(uuids, cupones_alianza):
     ]
 
 
-def resolver_qr(qr_uuid):
+def resolver_qr(qr_uuid, *, bloquear=False):
     """Devuelve (negocio, sucursal) para un QR de sucursal o de negocio."""
     try:
         qr_uuid = uuid.UUID(str(qr_uuid))
     except (TypeError, ValueError, AttributeError):
         raise QRInvalido('El código QR no es válido.')
 
-    sucursal = models.Sucursal.objects.select_related('negocio').filter(
-        qr_uuid=qr_uuid,
-    ).first()
+    sucursales = models.Sucursal.objects.select_related('negocio')
+    negocios = models.Negocio.objects.all()
+    if bloquear:
+        # La visita y la rotación toman el mismo bloqueo sobre el QR.
+        sucursales = sucursales.select_for_update(of=('self',), no_key=True)
+        negocios = negocios.select_for_update(no_key=True)
+    sucursal = sucursales.filter(qr_uuid=qr_uuid).first()
     if sucursal is not None:
         return sucursal.negocio, sucursal
 
-    negocio = models.Negocio.objects.filter(qr_uuid=qr_uuid).first()
+    negocio = negocios.filter(qr_uuid=qr_uuid).first()
     if negocio is not None:
         return negocio, None
     raise QRInvalido('El código QR no corresponde a ningún negocio.')
@@ -68,16 +72,14 @@ def registrar_visita(*, usuario, qr_uuid, metodo_validacion='qr', ahora=None):
     if not usuario.is_active:
         raise CuentaInactiva('La cuenta está inactiva.')
     ahora = ahora or ahora_utc()
-    negocio, sucursal = resolver_qr(qr_uuid)
-
-    if not negocio.status:
-        raise NegocioInactivo('El negocio está inactivo.')
-    if sucursal is not None and not sucursal.status:
-        raise NegocioInactivo('La sucursal está inactiva.')
-
-    fecha = fecha_negocio(negocio, ahora)
-
     with transaction.atomic():
+        negocio, sucursal = resolver_qr(qr_uuid, bloquear=True)
+        if not negocio.status:
+            raise NegocioInactivo('El negocio está inactivo.')
+        if sucursal is not None and not sucursal.status:
+            raise NegocioInactivo('La sucursal está inactiva.')
+        fecha = fecha_negocio(negocio, ahora)
+
         existente = models.RegistroActividad.objects.filter(
             usuario=usuario,
             negocio=negocio,

@@ -78,7 +78,21 @@ class CategoriaNegocio(models.Model):
     def __str__(self):
         return self.nombre
     
-class Negocio(models.Model):
+class QRRotableMixin:
+    def save(self, *, force_insert=False, force_update=False, using=None, update_fields=None):
+        # Una edición con una instancia anterior a la rotación no debe restaurar su QR.
+        if not self._state.adding and not force_insert and update_fields is None:
+            update_fields = [
+                field.attname for field in self._meta.concrete_fields
+                if not field.primary_key and field.name != 'qr_uuid' and field.attname in self.__dict__
+            ]
+        super().save(
+            force_insert=force_insert, force_update=force_update, using=using,
+            update_fields=update_fields,
+        )
+
+
+class Negocio(QRRotableMixin, models.Model):
     stripe_id = models.CharField(max_length=100, unique=True, null=True, blank=True, db_index=True)
     nombre = models.CharField(max_length=150)
     descripcion = models.TextField(blank=True, null=True, default='No hay descripción para este negocio')
@@ -117,7 +131,7 @@ class Negocio(models.Model):
     def __str__(self):
         return self.nombre
 
-class Sucursal(models.Model):
+class Sucursal(QRRotableMixin, models.Model):
     nombre = models.CharField(max_length=150)
     direccion = models.CharField(max_length=150)
     telefono = models.CharField(max_length=20, blank=True, null=True)

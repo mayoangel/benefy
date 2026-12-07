@@ -18,23 +18,46 @@ export default function BranchQRDialog({
   businessName,
   kind = 'sucursal',
   onClose,
+  onRegenerate,
 }: {
   branch: SucursalResumen;
   businessName: string;
   kind?: 'sucursal' | 'negocio';
   onClose: () => void;
+  onRegenerate?: () => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const qr = useRef<SVGSVGElement>(null);
   const id = useId();
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmar, setConfirmar] = useState(false);
+  const [regenerando, setRegenerando] = useState(false);
+  const rotacionPendiente = useRef(false);
   const titulo = kind === 'negocio' ? 'QR del negocio' : `QR de ${branch.nombre}`;
   const nombreArchivo = kind === 'negocio' ? businessName : branch.nombre;
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
+
+  async function regenerar() {
+    if (!onRegenerate || rotacionPendiente.current) return;
+    rotacionPendiente.current = true;
+    setRegenerando(true);
+    setMensaje(null);
+    setError(null);
+    try {
+      await onRegenerate();
+      setConfirmar(false);
+      setMensaje('El QR nuevo está activo. Descárgalo o imprímelo para reemplazar el anterior.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo regenerar el QR. Intenta de nuevo.');
+    } finally {
+      rotacionPendiente.current = false;
+      setRegenerando(false);
+    }
+  }
 
   function descargar() {
     setError(null);
@@ -109,8 +132,8 @@ export default function BranchQRDialog({
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-help`}
       onClose={onClose}
-      onCancel={() => {
-        // El cierre con Escape delega en el cierre nativo del dialog.
+      onCancel={(event) => {
+        if (rotacionPendiente.current) event.preventDefault();
       }}
     >
       <div className="portal-qr-head">
@@ -119,7 +142,7 @@ export default function BranchQRDialog({
           <h2 id={`${id}-title`}>{titulo}</h2>
           <p>{kind === 'negocio' ? `${businessName} · Negocio completo` : businessName}</p>
         </div>
-        <button type="button" className="portal-button-secondary" onClick={onClose}>
+        <button type="button" className="portal-button-secondary" onClick={onClose} disabled={regenerando}>
           Cerrar
         </button>
       </div>
@@ -144,7 +167,7 @@ export default function BranchQRDialog({
             El sistema valida una visita por negocio al día.
           </p>
           <code>{branch.qr_uuid}</code>
-          <button type="button" className="portal-button-secondary" onClick={() => void copiar()}>
+          <button type="button" className="portal-button-secondary" onClick={() => void copiar()} disabled={regenerando}>
             Copiar código
           </button>
         </div>
@@ -154,13 +177,31 @@ export default function BranchQRDialog({
       {error ? <p className="portal-state portal-state-error" role="alert">{error}</p> : null}
 
       <div className="portal-qr-actions">
-        <button type="button" className="portal-button-secondary" onClick={descargar}>
+        {onRegenerate && !confirmar ? (
+          <button type="button" className="portal-button-secondary" onClick={() => setConfirmar(true)}>
+            Regenerar QR
+          </button>
+        ) : null}
+        <button type="button" className="portal-button-secondary" onClick={descargar} disabled={regenerando}>
           Descargar SVG
         </button>
-        <button type="button" className="portal-button" onClick={imprimir}>
+        <button type="button" className="portal-button" onClick={imprimir} disabled={regenerando}>
           Imprimir QR
         </button>
       </div>
+      {confirmar ? (
+        <div className="portal-note">
+          <p>El código anterior y todas sus copias dejarán de funcionar para registrar visitas. Coloca el nuevo QR en el local.</p>
+          <div className="portal-qr-actions">
+            <button type="button" className="portal-button-secondary" onClick={() => setConfirmar(false)} disabled={regenerando}>
+              Cancelar
+            </button>
+            <button type="button" className="portal-button" onClick={() => void regenerar()} disabled={regenerando}>
+              {regenerando ? 'Regenerando…' : 'Confirmar nuevo QR'}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </dialog>
   );
 }

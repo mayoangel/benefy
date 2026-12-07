@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import BranchQRDialog from './BranchQRDialog';
 
@@ -36,4 +36,18 @@ test('renders a real QR with the branch UUID and printable actions', () => {
   expect(screen.getByTitle('QR para registrar visitas en Sucursal Centro')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Descargar SVG' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Imprimir QR' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Regenerar QR' })).toBeNull();
+});
+
+test('requests confirmation before regenerating the QR', async () => {
+  const regenerate = vi.fn().mockResolvedValue(undefined);
+  render(<BranchQRDialog branch={branch} businessName="Café Aurora" onClose={vi.fn()} onRegenerate={regenerate} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Regenerar QR' }));
+  expect(screen.getByText(/todas sus copias dejarán de funcionar/)).toBeTruthy();
+  expect(regenerate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Confirmar nuevo QR' }));
+
+  expect(await screen.findByText(/El QR nuevo está activo/)).toBeTruthy();
+  expect(regenerate).toHaveBeenCalledTimes(1);
 });
