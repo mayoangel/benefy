@@ -1,6 +1,7 @@
 from django.urls import path
 
 from core import (
+    models,
     views,
     views_alianzas,
     views_benef_ai,
@@ -83,6 +84,9 @@ urlpatterns = [
     path("v1/negocio/detalle/<int:pk>/", views.NegocioDetailAPIView.as_view(), name="negocio-detalle"),
     path("v1/negocio/actualizar/<int:pk>/", views.NegocioUpdateAPIView.as_view(), name="negocio-actualizar"),
     path("v1/negocio/eliminar/<int:pk>/", views.NegocioDeleteAPIView.as_view(), name="negocio-eliminar"),
+    path("v1/negocio/<int:pk>/regenerar-qr/", views.RegenerarQRAPIView.as_view(
+        queryset=models.Negocio.objects.all(),
+    ), name="negocio-regenerar-qr"),
 
     # Sucursal URLs
     path("v1/sucursal/crear/", views.SucursalCreateAPIView.as_view(), name="sucursal-crear"),
@@ -90,6 +94,9 @@ urlpatterns = [
     path("v1/sucursal/detalle/<int:pk>/", views.SucursalDetailAPIView.as_view(), name="sucursal-detalle"),
     path("v1/sucursal/actualizar/<int:pk>/", views.SucursalUpdateAPIView.as_view(), name="sucursal-actualizar"),
     path("v1/sucursal/eliminar/<int:pk>/", views.SucursalDeleteAPIView.as_view(), name="sucursal-eliminar"),
+    path("v1/sucursal/<int:pk>/regenerar-qr/", views.RegenerarQRAPIView.as_view(
+        queryset=models.Sucursal.objects.select_related('negocio'),
+    ), name="sucursal-regenerar-qr"),
 
     # UsuarioNegocio URLs
     path("v1/usuario-negocio/crear/", views.UsuarioNegocioCreateAPIView.as_view(), name="usuario-negocio-crear"),

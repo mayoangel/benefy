@@ -337,6 +337,11 @@ export default function BusinessSettingsPage() {
             status: negocio.status,
             qr_uuid: negocio.qr_uuid,
           }}
+          onRegenerate={async () => {
+            const { qr_uuid } = await api.rotateVisitQr('negocio', id, negocio.qr_uuid);
+            setNegocio((actual) => actual?.id === id ? { ...actual, qr_uuid } : actual);
+            setOriginal((actual) => actual?.id === id ? { ...actual, qr_uuid } : actual);
+          }}
           onClose={() => setMostrarQr(false)}
         />
       ) : null}

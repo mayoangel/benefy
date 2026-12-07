@@ -40,6 +40,60 @@ class VisitasAPITests(TestCase):
             'qr_uuid': str(qr or self.business.qr_uuid),
         }, format='json')
 
+    def test_propietario_regenera_qr_de_negocio_y_sucursal(self):
+        propietario = crear_usuario()
+        models.UsuarioNegocio.objects.create(
+            usuario=propietario, negocio=self.business, rol_comercio='dueno',
+        )
+        cliente = APIClient()
+        cliente.force_authenticate(propietario)
+        for tipo, recurso in [('negocio', self.business), ('sucursal', self.branch)]:
+            with self.subTest(tipo=tipo):
+                anterior = recurso.qr_uuid
+                url = f'/api/v1/{tipo}/{recurso.pk}/regenerar-qr/'
+                respuesta = cliente.post(url, {'qr_uuid': str(anterior)}, format='json')
+                self.assertEqual(respuesta.status_code, 200)
+                nuevo = respuesta.data['qr_uuid']
+                self.assertNotEqual(nuevo, str(anterior))
+                self.assertEqual(self.resolver(anterior).status_code, 404)
+                self.assertEqual(self.registrar(anterior).status_code, 404)
+                self.assertEqual(self.resolver(nuevo).status_code, 200)
+                visitante = crear_usuario()
+                self.client.force_authenticate(visitante)
+                visita = self.registrar(nuevo)
+                self.assertEqual(visita.status_code, 201)
+                self.assertTrue(models.RegistroActividad.objects.filter(
+                    usuario=visitante,
+                    negocio=self.business,
+                    sucursal=self.branch if tipo == 'sucursal' else None,
+                    tipo='visita',
+                ).exists())
+
+                # Un reintento o una edición iniciada antes de rotar conserva el QR nuevo.
+                repetida = cliente.post(url, {'qr_uuid': str(anterior)}, format='json')
+                self.assertEqual(repetida.data['qr_uuid'], nuevo)
+                recurso.nombre += ' actualizado'
+                recurso.save()
+                recurso.refresh_from_db()
+                self.assertEqual(str(recurso.qr_uuid), nuevo)
+
+        self.assertEqual(self.resolver(self.other_branch.qr_uuid).status_code, 200)
+
+    def test_empleado_no_puede_regenerar_qr(self):
+        empleado = crear_usuario()
+        models.UsuarioNegocio.objects.create(
+            usuario=empleado, negocio=self.business, sucursal=self.branch, rol_comercio='empleado',
+        )
+        cliente = APIClient()
+        cliente.force_authenticate(empleado)
+        respuesta = cliente.post(
+            f'/api/v1/sucursal/{self.branch.pk}/regenerar-qr/',
+            {'qr_uuid': str(self.branch.qr_uuid)},
+            format='json',
+        )
+        self.assertEqual(respuesta.status_code, 403)
+        self.assertEqual(self.resolver(self.branch.qr_uuid).status_code, 200)
+
     def test_resolver_qr_de_negocio_no_registra_visita(self):
         response = self.resolver()
         self.assertEqual(response.status_code, 200)

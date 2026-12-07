@@ -310,6 +310,14 @@ export default function BranchesPage() {
         <BranchQRDialog
           branch={qrSucursal}
           businessName={membresia?.negocio.nombre ?? 'Benefy'}
+          onRegenerate={puedeEditar ? async () => {
+            const { id: sucursalId, qr_uuid: codigo } = qrSucursal;
+            const { qr_uuid } = await api.rotateVisitQr('sucursal', sucursalId, codigo);
+            setSucursales((actuales) => actuales.map((sucursal) =>
+              sucursal.id === sucursalId ? { ...sucursal, qr_uuid } : sucursal,
+            ));
+            setQrSucursal((actual) => actual?.id === sucursalId ? { ...actual, qr_uuid } : actual);
+          } : undefined}
           onClose={() => setQrSucursal(null)}
         />
       ) : null}

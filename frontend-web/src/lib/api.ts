@@ -304,6 +304,8 @@ export const api = {
   getBusiness: (id: number) => request<NegocioResumen>(`/negocio/detalle/${id}/`),
   getBusinessDetail: (id: number) =>
     request<NegocioDetalle>(`/negocio/detalle/${id}/`),
+  rotateVisitQr: (kind: 'negocio' | 'sucursal', id: number, qrUuid: string) =>
+    request<{ qr_uuid: string }>(`/${kind}/${id}/regenerar-qr/`, jsonBody({ qr_uuid: qrUuid })),
   updateBusiness: (id: number, data: Record<string, unknown> | FormData) =>
     request<NegocioDetalle>(`/negocio/actualizar/${id}/`,
       esFormData(data) ? { method: 'PATCH', body: data } : jsonRequest('PATCH', data)),

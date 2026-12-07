@@ -1,10 +1,11 @@
 """Vistas CRUD explícitas con identidad Supabase y permisos de Django."""
 
 import logging
+from uuid import uuid4
 
 from django.db import DatabaseError, IntegrityError, transaction
 from rest_framework import generics, status
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,6 +14,7 @@ from core import models, permissions, serializers, throttling
 from core.access import ResourceAccessMixin, authorize_write, programar_limpieza_avatar
 from core.services import alianzas, cuentas, notificaciones, supabase_storage
 from core.services.lealtad import cupones
+from core.serializers_lealtad import ResolverVisitaSerializer
 
 logger = logging.getLogger(__name__)
 
@@ -261,6 +263,27 @@ class NegocioUpdateAPIView(ResourceAccessMixin, generics.UpdateAPIView):
 class NegocioDeleteAPIView(ResourceAccessMixin, generics.DestroyAPIView):
     queryset = models.Negocio.objects.all()
     serializer_class = serializers.NegocioSerializerDelete
+
+
+class RegenerarQRAPIView(ResourceAccessMixin, generics.GenericAPIView):
+    serializer_class = ResolverVisitaSerializer
+
+    def get_queryset(self):
+        return super().get_queryset().select_for_update(of=('self',), no_key=True)
+
+    @transaction.atomic
+    def post(self, request, pk):
+        recurso = self.get_object()
+        negocio = recurso.negocio if isinstance(recurso, models.Sucursal) else recurso
+        if not permissions.puede_administrar_negocio(request.user, negocio):
+            raise PermissionDenied()
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if recurso.qr_uuid == serializer.validated_data['qr_uuid']:
+            recurso.qr_uuid = uuid4()
+            recurso.save(update_fields=['qr_uuid', 'fecha_actualizacion'])
+        return Response({'qr_uuid': str(recurso.qr_uuid)})
 
 
 # Sucursal: las cinco operaciones mantienen sus rutas independientes.
