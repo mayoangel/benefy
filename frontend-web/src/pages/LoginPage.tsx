@@ -14,6 +14,8 @@ import logo from '../assets/logo_reduced.png';
 import AuthLayout from '../components/AuthLayout.tsx';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import { portalDestination } from '../lib/portal.ts';
+import { startGoogleSignIn } from '../lib/googleAuth';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 type AlertState = {
   kind: 'error';
@@ -28,6 +30,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [alert, setAlert] = useState<AlertState | null>(null);
   const params = new URLSearchParams(location.search);
   const confirmationReturn = params.get('confirmado') === '1';
@@ -36,6 +39,20 @@ export default function LoginPage() {
   const registrationConfirmed = location.state?.registrationConfirmed === true;
   const next = safeReturnPath(params.get('next'));
   const loginPath = next ? `/login?next=${encodeURIComponent(next)}` : '/login';
+  const googleReturn = params.get('google') === '1';
+  const googleError = googleReturn && (confirmationError || (!loading && !session));
+
+  async function handleGoogle() {
+    if (busy || googleBusy) return;
+    setAlert(null);
+    setGoogleBusy(true);
+    try {
+      await startGoogleSignIn(loginPath);
+    } catch {
+      setAlert({ kind: 'error', text: 'No se pudo iniciar sesión con Google. Intenta de nuevo.' });
+      setGoogleBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (confirmationReturn || loading || busy || !session) return;
@@ -48,7 +65,7 @@ export default function LoginPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || googleBusy) return;
 
     const emailVal = email.trim();
     if (!emailVal || !password) {
@@ -86,6 +103,19 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (googleReturn && !googleError && (loading || session)) {
+    return (
+      <AuthLayout>
+        <div className="auth-card">
+          <div className="auth-card-head" role="status">
+            <img className="auth-card-logo" src={logo} alt="" width="500" height="331" />
+            <h1>Verificando tu sesión…</h1>
+          </div>
+        </div>
+      </AuthLayout>
+    );
   }
 
   if (confirmationReturn && !confirmationError && (loading || session?.user.email_confirmed_at)) {
@@ -134,6 +164,11 @@ export default function LoginPage() {
           </div>
         ) : null}
 
+        {googleError && (
+          <div className="auth-alert auth-alert--error" role="alert">
+            <p>No se pudo completar el acceso con Google. Intenta de nuevo.</p>
+          </div>
+        )}
         <form className="auth-form" id="form-credentials" onSubmit={handleSubmit} noValidate>
           <div className="auth-field">
             <label htmlFor="login-user">Correo comercial</label>
@@ -189,12 +224,13 @@ export default function LoginPage() {
             className="auth-submit"
             id="btn-primary-login"
             type="submit"
-            disabled={busy}
+            disabled={busy || googleBusy}
           >
             {busy ? <span className="auth-spinner" aria-hidden="true" /> : null}
             <span>{busy ? 'Verificando credenciales...' : 'Iniciar sesión'}</span>
           </button>
         </form>
+        <GoogleSignInButton busy={googleBusy} disabled={busy} onPress={handleGoogle} />
 
         <p className="auth-signup">
           ¿Aún no tienes cuenta?{' '}

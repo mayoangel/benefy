@@ -17,6 +17,8 @@ import { responsiveStyles, useWideLayout } from '../../components/responsive';
 
 import { colors } from '../../constants/theme';
 import { supabase } from '../../lib/supabase';
+import { useGoogleSignIn } from '../../auth/useGoogleSignIn';
+import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 
 export default function RegisterScreen() {
   const wide = useWideLayout();
@@ -29,6 +31,7 @@ export default function RegisterScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { googleBusy, signInWithGoogle } = useGoogleSignIn(setErrorMsg);
 
   const handleRegister = async () => {
     setErrorMsg(null);
@@ -186,7 +189,7 @@ export default function RegisterScreen() {
             />
 
             <Pressable
-              disabled={loading}
+              disabled={loading || googleBusy}
               onPress={handleRegister}
               style={({ pressed }) => [
                 styles.primaryButton,
@@ -199,6 +202,7 @@ export default function RegisterScreen() {
                 <Text style={styles.primaryButtonText}>Crear cuenta</Text>
               )}
             </Pressable>
+            <GoogleSignInButton busy={googleBusy} disabled={loading} onPress={signInWithGoogle} />
           </View>
 
           <View style={styles.footerRow}>

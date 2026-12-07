@@ -15,6 +15,8 @@ import {
 import AuthLayout from '../components/AuthLayout.tsx';
 import { useAuth } from '../auth/AuthProvider.tsx';
 import { supabase } from '../lib/supabase.ts';
+import { startGoogleSignIn } from '../lib/googleAuth';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
@@ -29,6 +31,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,8 +42,25 @@ export default function RegisterPage() {
     navigate(`/login${next}`, { replace: true, state: { registrationConfirmed: true } });
   }, [navigate, next, pendingUserId, sent, session]);
 
+  async function registerWithGoogle() {
+    if (busy || googleBusy) return;
+    if (!accepted) {
+      setError('Debes aceptar los términos para continuar.');
+      return;
+    }
+    setError(null);
+    setGoogleBusy(true);
+    try {
+      await startGoogleSignIn(`/login${next}`);
+    } catch {
+      setError('No se pudo continuar con Google. Intenta de nuevo.');
+      setGoogleBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy || googleBusy) return;
     if (!accepted) {
       setError('Debes aceptar los términos para continuar.');
       return;
@@ -170,10 +190,11 @@ export default function RegisterPage() {
             <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             <span>Acepto los términos, la política de privacidad y el tratamiento de datos.</span>
           </label>
-          <button className="auth-submit" type="submit" disabled={busy}>
+          <button className="auth-submit" type="submit" disabled={busy || googleBusy}>
             {busy ? 'Creando cuenta...' : 'Crear cuenta'}
           </button>
         </form>
+        <GoogleSignInButton busy={googleBusy} disabled={busy} onPress={registerWithGoogle} />
         <p className="auth-signup">¿Ya tienes cuenta? <Link to="/login">Inicia sesión</Link></p>
       </div>
     </AuthLayout>
