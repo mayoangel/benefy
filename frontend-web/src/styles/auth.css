@@ -1287,3 +1287,35 @@
     border-top-color: rgb(255 255 255 / 85%);
   }
 }
+
+.google-sign-in-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid #747775;
+  border-radius: 999px;
+  background: #fff;
+  color: #1f1f1f;
+  font: 600 14px/20px Inter, sans-serif;
+  cursor: pointer;
+}
+.google-sign-in-button img {
+  flex: none;
+  border-radius: 50%;
+}
+.google-sign-in-button:hover:not(:disabled) {
+  background: #f6f8fa;
+}
+.google-sign-in-button:focus-visible {
+  outline: 2px solid #238563;
+  outline-offset: 3px;
+}
+.google-sign-in-button:disabled {
+  cursor: default;
+  opacity: .72;
+}

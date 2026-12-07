@@ -16,6 +16,8 @@ import { responsiveStyles, useWideLayout } from '../../components/responsive';
 
 import { colors } from '../../constants/theme';
 import { supabase } from '../../lib/supabase';
+import { useGoogleSignIn } from '../../auth/useGoogleSignIn';
+import { GoogleSignInButton } from '../../components/GoogleSignInButton';
 
 export default function LoginScreen() {
   const wide = useWideLayout();
@@ -24,6 +26,7 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { googleBusy, signInWithGoogle } = useGoogleSignIn(setErrorMsg);
 
   const handleLogin = async () => {
     setErrorMsg(null);
@@ -131,7 +134,7 @@ export default function LoginScreen() {
             </View>
 
             <Pressable
-              disabled={loading}
+              disabled={loading || googleBusy}
               onPress={handleLogin}
               style={({ pressed }) => [
                 styles.primaryButton,
@@ -144,6 +147,7 @@ export default function LoginScreen() {
                 <Text style={styles.primaryButtonText}>Iniciar sesión</Text>
               )}
             </Pressable>
+            <GoogleSignInButton busy={googleBusy} disabled={loading} onPress={signInWithGoogle} />
           </View>
 
           <View style={styles.footerRow}>

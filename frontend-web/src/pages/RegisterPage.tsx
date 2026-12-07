@@ -31,6 +31,8 @@ import {
 
 import AuthLayout from '../components/AuthLayout.tsx';
 import { AuthPanel } from '../components/auth/AuthPanel.tsx';
+import GoogleSignInButton from '../components/GoogleSignInButton';
+import { startGoogleSignIn } from '../lib/googleAuth';
 import {
   AuthCheckbox,
   AuthField,
@@ -112,6 +114,7 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState<Errors>({});
   const [alert, setAlert] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [categories, setCategories] = useState<CategoriaResumen[] | null>(null);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
@@ -285,8 +288,25 @@ export default function RegisterPage() {
     setErrors((current) => ({ ...current, [campo]: undefined }));
   }
 
+  async function registerWithGoogle() {
+    if (busy || googleBusy || submitLock.current) return;
+    if (!accepted) {
+      setAlert('Debes aceptar los términos para continuar.');
+      return;
+    }
+    setAlert(null);
+    setGoogleBusy(true);
+    try {
+      await startGoogleSignIn(loginPath);
+    } catch {
+      setAlert('No se pudo continuar con Google. Intenta de nuevo.');
+      setGoogleBusy(false);
+    }
+  }
+
   function avanzarDesdeCuenta(event: FormEvent) {
     event.preventDefault();
+    if (busy || googleBusy || submitLock.current) return;
     if (!validateAccount()) return;
     if (esInvitacion) {
       void crearCuenta();
@@ -768,11 +788,12 @@ export default function RegisterPage() {
           <AuthSubmit
             loading={busy && esInvitacion}
             loadingLabel="Creando cuenta…"
-            disabled={busy}
+            disabled={busy || googleBusy}
           >
             {esInvitacion ? 'Crear cuenta' : 'Continuar'}
           </AuthSubmit>
         </form>
+        <GoogleSignInButton busy={googleBusy} disabled={busy} onPress={registerWithGoogle} />
       </AuthPanel>
     </AuthLayout>
   );

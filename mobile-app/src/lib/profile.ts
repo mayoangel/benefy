@@ -33,10 +33,10 @@ export async function cargarPerfil(
 
     const correo = email.trim();
     const nombre = textoMetadata(
-      metadata.nombre,
+      metadata.nombre ?? metadata.given_name,
       correo.split('@')[0] || 'Usuario',
     );
-    const apellido = textoMetadata(metadata.apellido, 'Benefy');
+    const apellido = textoMetadata(metadata.apellido ?? metadata.family_name, 'Benefy');
     const telefono = telefonoMetadata(metadata.telefono);
     const payload = {
       nombre,

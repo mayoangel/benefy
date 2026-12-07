@@ -12,6 +12,8 @@ import { safeReturnPath } from '../lib/navigation.ts';
 import { portalDestination } from '../lib/portal.ts';
 import { authErrorMessage } from '../lib/authErrors.ts';
 import { validateEmail } from '../lib/authValidation.ts';
+import { startGoogleSignIn } from '../lib/googleAuth';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 
 type FieldErrors = {
   email?: string;
@@ -35,6 +37,7 @@ export default function LoginPage() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [alert, setAlert] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [checkingConfirmation, setCheckingConfirmation] = useState(false);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -46,6 +49,20 @@ export default function LoginPage() {
     || new URLSearchParams(location.hash.slice(1)).has('error');
   const next = safeReturnPath(params.get('next'));
   const loginPath = next ? `/login?next=${encodeURIComponent(next)}` : '/login';
+  const googleReturn = params.get('google') === '1';
+  const googleError = googleReturn && (confirmationError || (!loading && !session));
+
+  async function handleGoogle() {
+    if (busy || googleBusy || submitLock.current) return;
+    setAlert(null);
+    setGoogleBusy(true);
+    try {
+      await startGoogleSignIn(loginPath);
+    } catch {
+      setAlert('No se pudo iniciar sesión con Google. Intenta de nuevo.');
+      setGoogleBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (confirmationReturn || loading || busy || !session) return;
@@ -53,8 +70,12 @@ export default function LoginPage() {
       navigate('/completar-registro', { replace: true });
       return;
     }
+    if (googleReturn && needsProfile) {
+      navigate(`/completar-perfil${next ? `?next=${encodeURIComponent(next)}` : ''}`, { replace: true });
+      return;
+    }
     navigate(next ?? portalDestination(context), { replace: true });
-  }, [busy, confirmationReturn, context, loading, navigate, next, onboardingError, session]);
+  }, [busy, confirmationReturn, context, googleReturn, loading, navigate, needsProfile, next, onboardingError, session]);
 
   useEffect(() => {
     if (!confirmationReturn || confirmationError || loading) return;
@@ -86,7 +107,7 @@ export default function LoginPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitLock.current || busy) return;
+    if (submitLock.current || busy || googleBusy) return;
 
     const nextErrors: FieldErrors = {};
     const emailError = validateEmail(email);
@@ -124,6 +145,16 @@ export default function LoginPage() {
       submitLock.current = false;
       setBusy(false);
     }
+  }
+
+  if (googleReturn && !googleError && (loading || session)) {
+    return (
+      <AuthLayout>
+        <AuthPanel title="Verificando tu sesión…">
+          <div role="status">Estamos preparando tu acceso a Benefy.</div>
+        </AuthPanel>
+      </AuthLayout>
+    );
   }
 
   if (confirmationReturn && !confirmationError) {
@@ -203,7 +234,9 @@ export default function LoginPage() {
           </>
         )}
       >
-        {confirmationError ? (
+        {googleError ? (
+          <AuthAlert tone="error">No se pudo completar el acceso con Google. Intenta de nuevo.</AuthAlert>
+        ) : confirmationError ? (
           <AuthAlert tone="error">
             El enlace de confirmación ya no es válido o venció. Inicia sesión o vuelve a registrarte.
           </AuthAlert>
@@ -258,14 +291,14 @@ export default function LoginPage() {
             className="auth-submit"
             id="btn-primary-login"
             type="submit"
-            disabled={busy}
+            disabled={busy || googleBusy}
             aria-busy={busy || undefined}
           >
             {busy ? <span className="auth-spinner" aria-hidden="true" /> : null}
             <span>{busy ? 'Iniciando sesión…' : 'Iniciar sesión'}</span>
           </button>
         </form>
-
+        <GoogleSignInButton busy={googleBusy} disabled={busy} onPress={handleGoogle} />
       </AuthPanel>
     </AuthLayout>
   );
