@@ -22,6 +22,7 @@ import type {
   PaginaResultados,
   PlanCatalogo,
   PlanNegocio,
+  PrimerosPasos,
   RecompensaAlianza,
   RecompensaResumen,
   SucursalDetalle,
@@ -133,6 +134,25 @@ async function request<T>(
     throw new ApiError(response.status, mensaje, codigo);
   }
 
+  return body as T;
+}
+
+async function publicRequest<T>(path: string): Promise<T> {
+  const headers = new Headers({ Accept: 'application/json' });
+  const response = await fetch(`${API_BASE}${path}`, { headers });
+  const text = await response.text();
+  let body: unknown = null;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+  if (!response.ok) {
+    const { mensaje, codigo } = extraerMensaje(body);
+    throw new ApiError(response.status, mensaje, codigo);
+  }
   return body as T;
 }
 
@@ -248,9 +268,32 @@ export const api = {
     `/alianzas/${allianceId}/recompensas/${query({ negocio: businessId })}`,
     jsonBody({ ...data, negocio: businessId }),
   ),
+  updateAllianceReward: (rewardId: number, data: Record<string, unknown>) =>
+    request<RecompensaAlianza>(
+      `/recompensa/actualizar/${rewardId}/`,
+      jsonRequest('PATCH', data),
+    ),
+  approveAllianceReward: (rewardId: number) =>
+    request<RecompensaAlianza>(
+      `/alianzas/recompensas/${rewardId}/aprobar/`,
+      { method: 'POST' },
+    ),
+  rejectAllianceReward: (rewardId: number) =>
+    request<RecompensaAlianza>(
+      `/alianzas/recompensas/${rewardId}/rechazar/`,
+      { method: 'POST' },
+    ),
+  revokeAllianceReward: (rewardId: number) =>
+    request<RecompensaAlianza>(
+      `/alianzas/recompensas/${rewardId}/revocar/`,
+      { method: 'POST' },
+    ),
   createProfile: (nombre: string, apellido: string) =>
     request<UsuarioPortal>('/usuario/crear/', jsonBody({ nombre, apellido })),
   getCategories: () => request<CategoriaResumen[]>('/categorias-negocio/listar/'),
+  getPublicCategories: () => publicRequest<CategoriaResumen[]>('/categorias-negocio/publicas/'),
+  getOnboardingProgress: (businessId: number) =>
+    request<PrimerosPasos>(`/negocios/${businessId}/primeros-pasos/`),
   createBusiness: (data: {
     nombre: string;
     direccion: string;

@@ -20,6 +20,7 @@ urlpatterns = [
     path("v1/autenticacion/perfil/", views.PerfilAPIView.as_view(), name="autenticacion-perfil"),
     path("v1/mi/cuenta/eliminar/", views.EliminarCuentaAPIView.as_view(), name="mi-cuenta-eliminar"),
     path("v1/onboarding/comercial/", views_onboarding.CompletarRegistroComercialAPIView.as_view(), name="onboarding-comercial"),
+    path("v1/negocios/<int:pk>/primeros-pasos/", views_onboarding.PrimerosPasosAPIView.as_view(), name="negocio-primeros-pasos"),
     path("v1/negocios/<int:pk>/imagenes/subida/", views_storage.NegocioImagenSubidaAPIView.as_view(), name="negocio-imagen-subida"),
 
     # Motor de lealtad
@@ -71,6 +72,7 @@ urlpatterns = [
     # CategoriaNegocio URLs
     path("v1/categoria-negocio/crear/", views.CategoriaNegocioCreateAPIView.as_view(), name="categoria-negocio-crear"),
     path("v1/categorias-negocio/listar/", views.CategoriaNegocioListAPIView.as_view(), name="categorias-negocio-listar"),
+    path("v1/categorias-negocio/publicas/", views.CategoriasNegocioPublicasAPIView.as_view(), name="categorias-negocio-publicas"),
     path("v1/categoria-negocio/detalle/<int:pk>/", views.CategoriaNegocioDetailAPIView.as_view(), name="categoria-negocio-detalle"),
     path("v1/categoria-negocio/actualizar/<int:pk>/", views.CategoriaNegocioUpdateAPIView.as_view(), name="categoria-negocio-actualizar"),
     path("v1/categoria-negocio/eliminar/<int:pk>/", views.CategoriaNegocioDeleteAPIView.as_view(), name="categoria-negocio-eliminar"),
@@ -119,6 +121,9 @@ urlpatterns = [
     path("v1/alianzas/<int:pk>/rechazar/", views_alianzas.ResponderAlianzaAPIView.as_view(accion="rechazar"), name="alianza-rechazar"),
     path("v1/alianzas/<int:pk>/finalizar/", views_alianzas.FinalizarAlianzaAPIView.as_view(), name="alianza-finalizar"),
     path("v1/alianzas/<int:pk>/recompensas/", views_alianzas.RecompensaAlianzaAPIView.as_view(), name="alianza-recompensa"),
+    path("v1/alianzas/recompensas/<int:pk>/aprobar/", views_alianzas.AprobacionRecompensaAlianzaAPIView.as_view(accion="aprobar"), name="alianza-recompensa-aprobar"),
+    path("v1/alianzas/recompensas/<int:pk>/rechazar/", views_alianzas.AprobacionRecompensaAlianzaAPIView.as_view(accion="rechazar"), name="alianza-recompensa-rechazar"),
+    path("v1/alianzas/recompensas/<int:pk>/revocar/", views_alianzas.AprobacionRecompensaAlianzaAPIView.as_view(accion="revocar"), name="alianza-recompensa-revocar"),
 
     # Recompensa URLs
     path("v1/recompensa/crear/", views.RecompensaCreateAPIView.as_view(), name="recompensa-crear"),

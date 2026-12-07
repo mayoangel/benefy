@@ -2,6 +2,7 @@ import { createThemedStyles, themePreferences, useBenefyTheme } from '../theme';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { router, useFocusEffect, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { launchImageLibraryAsync } from 'expo-image-picker';
+import { useCameraPermissions } from 'expo-camera';
 import {
   useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentRef,
 } from 'react';
@@ -20,6 +21,7 @@ import {
   useGenerarNotificacionPruebaMutation,
   usePerfilQuery,
 } from './queries';
+import { privacyDraft, termsDraft } from './legal-documents';
 import { notificationPermission } from './notificationPermission';
 import type { NotificationPermission } from './notificationPermission.types';
 import { notificationTypes, usePreferences } from './preferences';
@@ -71,7 +73,7 @@ export function ProfileScreen() {
   const puntos = saldos.reduce((total, item) => total + item.saldo_actual, 0);
   const premiosListos = tarjetas.filter(item => item.sellos_actuales >= item.meta).length;
   const metrics = [
-    { label: 'Puntos totales', value: walletReady ? puntos : '—' },
+    { label: 'Puntos en tus negocios', value: walletReady ? puntos : '—' },
     { label: 'Comercios activos', value: walletReady ? negocios.size : '—' },
     { label: 'Premios listos', value: walletReady ? premiosListos : '—' },
   ];
@@ -130,7 +132,7 @@ export function ProfileScreen() {
 
     <Card>
       <ProfileAction icon="settings" label="Configuración"
-        detail="Notificaciones y privacidad" onPress={() => router.push('/settings')} />
+        detail="Permisos y privacidad" onPress={() => router.push('/settings')} />
     </Card>
 
     <Card>
@@ -236,19 +238,20 @@ function Avatar({ uri, initials, size = 64 }: { uri: string | null; initials: st
 }
 
 const useProfileStyles = createThemedStyles(colors => StyleSheet.create({
-  hero: { alignItems: 'center', gap: 12, padding: 22, borderRadius: 20, backgroundColor: colors.brand },
-  avatarRing: { borderRadius: 44, borderWidth: 1, borderColor: colors.mint, padding: 5 },
+  hero: { alignItems: 'center', gap: 14, padding: 24, borderRadius: 24, backgroundColor: colors.brand },
+  avatarRing: { borderRadius: 46, borderWidth: 2, borderColor: colors.mint, padding: 5 },
   camera: { position: 'absolute', right: 0, bottom: 0, width: 27, height: 27, borderRadius: 14, borderWidth: 2,
     borderColor: colors.brand, backgroundColor: colors.mint, alignItems: 'center', justifyContent: 'center' },
   avatar: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.mint },
   initials: { color: colors.onMint, fontSize: 24, fontWeight: '800' },
-  name: { color: colors.onBrand, fontSize: 26, fontWeight: '800', textAlign: 'center' },
+  name: { color: colors.onBrand, fontSize: 28, fontWeight: '800', textAlign: 'center', letterSpacing: -0.5 },
   edit: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16,
-    borderRadius: 12, borderWidth: 1, borderColor: colors.mint },
+    borderRadius: 14, borderWidth: 1, borderColor: colors.mint, backgroundColor: 'rgba(255,255,255,0.08)' },
   editText: { color: colors.mint, fontWeight: '700' },
-  metrics: { alignSelf: 'stretch', flexDirection: 'row', gap: 6, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#31516D' },
+  metrics: { alignSelf: 'stretch', flexDirection: 'row', gap: 6, paddingVertical: 14,
+    borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.16)' },
   metric: { flex: 1, alignItems: 'center', gap: 3 },
-  metricValue: { color: colors.onBrand, fontSize: 22, fontWeight: '800' },
+  metricValue: { color: colors.onBrand, fontSize: 24, fontWeight: '800' },
   metricLabel: { color: colors.mint, textAlign: 'center', fontSize: 12 },
   member: { color: colors.onBrand, fontSize: 12, textAlign: 'center' },
   rowLabel: { color: colors.navy, fontSize: 15, fontWeight: '700' },
@@ -451,6 +454,8 @@ export function SettingsScreen() {
       <Heading>Preferencias</Heading>
       <ProfileAction icon="notifications-none" label="Notificaciones" onPress={() => router.push('/notification-settings')} />
       <View style={profileStyles.divider} />
+      <ProfileAction icon="photo-camera" label="Cámara" onPress={() => router.push('/camera-settings')} />
+      <View style={profileStyles.divider} />
       <ProfileAction icon="lock-outline" label="Privacidad" onPress={() => router.push('/privacy')} />
     </Card>
     <Card>
@@ -458,6 +463,69 @@ export function SettingsScreen() {
       <ProfileAction icon="description" label="Documentos legales" onPress={() => router.push('/legal')} />
       <View style={profileStyles.divider} />
       <ProfileAction icon="info-outline" label="Acerca de" detail={`Versión ${version}`} onPress={() => router.push('/about')} />
+    </Card>
+  </Screen>;
+}
+
+export function CameraSettingsScreen() {
+  const [permission, requestPermission, refreshPermission] = useCameraPermissions();
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setError('');
+    try {
+      await refreshPermission();
+    } catch {
+      setError('No se pudo consultar el permiso de cámara.');
+    }
+  }, [refreshPermission]);
+
+  useFocusEffect(useCallback(() => {
+    void refresh();
+  }, [refresh]));
+
+  const request = async () => {
+    setPending(true);
+    setError('');
+    try {
+      const result = await requestPermission();
+      if (!result.granted) {
+        setError(result.canAskAgain
+          ? 'No se concedió el permiso. Puedes intentarlo de nuevo.'
+          : 'El permiso está bloqueado. Actívalo desde los ajustes del sistema.');
+      }
+    } catch {
+      setError('No se pudo solicitar acceso a la cámara.');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const openSettings = () => void Linking.openSettings().catch(() => {
+    setError('No se pudieron abrir los ajustes del sistema.');
+  });
+
+  return <Screen title="Permiso de cámara">
+    {!permission && error === '' && <Skeleton />}
+    {error !== '' && <Notice title={error} retry={() => void refresh()} />}
+    {permission && <Card>
+      <Heading>{permission.granted ? 'Cámara habilitada' : 'Cámara deshabilitada'}</Heading>
+      <Copy>{permission.granted
+        ? 'Benefy puede leer el código QR de los comercios. No se guardan fotos ni videos.'
+        : permission.canAskAgain
+          ? 'Activa el permiso para escanear el código QR de los comercios.'
+          : 'El permiso está bloqueado en Android. Ábrelo desde los ajustes del sistema.'}</Copy>
+      {permission.granted
+        ? <Button label="Ajustes del sistema" kind="quiet" onPress={openSettings} />
+        : permission.canAskAgain
+          ? <Button label={pending ? 'Solicitando…' : 'Permitir cámara'} icon="photo-camera"
+              onPress={() => void request()} disabled={pending} />
+          : <Button label="Abrir ajustes" icon="settings" onPress={openSettings} />}
+    </Card>}
+    <Card>
+      <Heading>Para qué se usa</Heading>
+      <Copy>La cámara solo se usa para leer el código QR del comercio al registrar una visita. Benefy no guarda fotos ni video.</Copy>
     </Card>
   </Screen>;
 }
@@ -549,7 +617,7 @@ export function NotificationSettingsScreen() {
     {permission === 'unavailable' && <Notice title="Permisos disponibles en Android y iOS" />}
     {permission && permission !== 'unavailable' && permission !== 'granted' && <Card>
       <Heading>Activa los avisos de Benefy</Heading>
-      <Copy>Recibe avisos sobre tus visitas, metas, cupones, alianzas y promociones.</Copy>
+      <Copy>Recibe avisos sobre tus visitas, metas, cupones y promociones.</Copy>
       {permission === 'undetermined' && !notificationPrompted
         ? <Button label="Activar notificaciones" onPress={() => void request()} disabled={pending} />
         : <><Copy>Los avisos están desactivados. Puedes seguir usando Benefy y cambiar el permiso en los ajustes.</Copy>
@@ -597,14 +665,16 @@ export function PrivacyScreen() {
 
 const documents = ['Términos de uso', 'Aviso de privacidad'] as const;
 
-async function loadDocument(url: string | undefined) {
-  if (!url) throw new Error('Documento sin publicar');
+async function loadDocument(url: string | undefined, draft: string) {
+  if (!url?.trim()) return draft;
   const response = await fetch(url);
   if (!response.ok) throw new Error('No se pudo descargar el documento');
-  return response.text();
+  const text = (await response.text()).trim();
+  if (!text) throw new Error('El documento está vacío');
+  return text;
 }
-const loadTerms = () => loadDocument(process.env.EXPO_PUBLIC_TERMS_URL);
-const loadPrivacy = () => loadDocument(process.env.EXPO_PUBLIC_PRIVACY_URL);
+const loadTerms = () => loadDocument(process.env.EXPO_PUBLIC_TERMS_URL, termsDraft);
+const loadPrivacy = () => loadDocument(process.env.EXPO_PUBLIC_PRIVACY_URL, privacyDraft);
 
 export function LegalScreen() {
   const { doc } = useLocalSearchParams<{ doc?: string }>();
@@ -627,7 +697,7 @@ export function LegalScreen() {
     fetchDocument(kind);
   };
 
-  // Los documentos son estáticos de la instalación; se cargan una sola vez.
+  // Carga los documentos publicados si hay URLs configuradas.
   useEffect(() => {
     fetchDocument('terms');
     fetchDocument('privacy');
@@ -638,7 +708,7 @@ export function LegalScreen() {
     <Choice values={documents} value={selected} onChange={select} />
     {resource.loading && <Skeleton />}
     {resource.error && <Notice title="No se pudo cargar el documento"
-      message="Configura EXPO_PUBLIC_TERMS_URL y EXPO_PUBLIC_PRIVACY_URL con documentos públicos."
+      message="Revisa tu conexión e intenta de nuevo."
       retry={() => reload(selected === documents[0] ? 'terms' : 'privacy')} />}
     {resource.data && <Card><Heading>{selected}</Heading><Copy>{resource.data}</Copy></Card>}
   </Screen>;

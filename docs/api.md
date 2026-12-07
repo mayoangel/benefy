@@ -13,9 +13,9 @@ validaciones están en `backend/core/serializers.py`; el alcance de acceso, en
 | Dentro de la red Compose | `http://backend:8000/api/v1` |
 
 Todas las rutas de negocio requieren `Authorization: Bearer <access_token>` de
-Supabase y un perfil Benefy activo. La única excepción es el alta propia, que
-admite una identidad verificada sin perfil. Las sesiones de Django Admin no
-autentican la API. Consulta
+Supabase y un perfil Benefy activo. Las excepciones son el alta propia, que
+admite una identidad verificada sin perfil, y el catálogo público de categorías.
+Las sesiones de Django Admin no autentican la API. Consulta
 [identidad y cuentas](./identidad-y-cuentas.md).
 
 ## Patrón CRUD
@@ -197,6 +197,52 @@ permite una vez por UUID de Supabase; los reintentos devuelven el mismo negocio
 con `ya_existia: true`. Los metadatos aportan datos, nunca roles ni permisos.
 Códigos: `sin_registro_comercial`, `registro_incompleto`, `registro_invalido`,
 `perfil_requiere_vinculacion`, `correo_negocio_en_uso`.
+
+Los metadatos admiten `benefy_categoria_negocio_id` como dato inicial. Se valida
+contra `CategoriaNegocio`; si falta o no existe se usa `General`. La categoría no
+concede permisos y nunca sobrescribe la de un negocio ya creado.
+
+### Categorías para el registro
+
+```http
+GET /api/v1/categorias-negocio/publicas/
+```
+
+Sin autenticación. Devuelve únicamente `id` y `nombre`, ordenados por nombre, con
+`Cache-Control: public, max-age=300`. El CRUD autenticado de categorías conserva
+su alcance y permisos actuales.
+
+### Primeros pasos del propietario
+
+```http
+GET /api/v1/negocios/{id}/primeros-pasos/
+Authorization: Bearer <access_token>
+```
+
+Solo lectura y solo para quien puede administrar el negocio. No crea recursos ni
+persiste estado. Devuelve:
+
+```json
+{
+  "completadas": 2,
+  "total": 5,
+  "disponibles": 5,
+  "porcentaje": 40,
+  "tareas": [
+    {"clave": "informacion", "completada": true, "disponible": true},
+    {"clave": "sucursal", "completada": true, "disponible": true},
+    {"clave": "programa", "completada": false, "disponible": true},
+    {"clave": "recompensa", "completada": false, "disponible": true},
+    {"clave": "visita", "completada": false, "disponible": true}
+  ]
+}
+```
+
+Las tareas se calculan con datos reales: dirección y teléfono; sucursal activa;
+dinámica activa de puntos o sellos; recompensa propia activa, incluida la
+recompensa meta de una tarjeta de sellos y excluyendo las de alianza; y primera
+visita válida. `disponible` refleja los límites del plan.
+Empleados, supervisores y negocios ajenos reciben `403`.
 
 ## Imágenes de negocio
 

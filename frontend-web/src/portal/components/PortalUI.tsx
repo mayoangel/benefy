@@ -31,6 +31,8 @@ const paths: Record<string, string> = {
   ia: 'M12 2.8l1.7 5.5L19.2 10l-5.5 1.7L12 17.2l-1.7-5.5L4.8 10l5.5-1.7L12 2.8Zm6.5 11.2.8 2.5 2.5.8-2.5.8-.8 2.5-.8-2.5-2.5-.8 2.5-.8.8-2.5Z',
   menu: 'M4 6h16M4 12h16M4 18h16',
   salir: 'M9 4H4v16h5M14 8l4 4-4 4M8 12h12',
+  check: 'M20 6 9 17l-5-5',
+  qr: 'M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 3h3v3h-3v-3Zm3-3h3v3h-3v-3Z',
 };
 
 export function PortalIcon({ name }: { name: string }) {

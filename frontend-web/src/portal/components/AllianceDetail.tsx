@@ -1,11 +1,20 @@
-import { FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { ApiError, api } from '../../lib/api.ts';
-import type { AlianzaDetalle, EstadoAlianza, RecompensaAlianza } from '../../lib/types.ts';
+import type {
+  AlianzaDetalle,
+  EstadoAlianza,
+  RecompensaAlianza,
+  SucursalResumen,
+} from '../../lib/types.ts';
 import { usePortalConfirmation } from './PortalConfirmation.tsx';
-import { PortalError, PortalLoading } from './PortalState.tsx';
+import { PortalEmpty, PortalError, PortalLoading } from './PortalState.tsx';
 import { useRequestGuard } from '../hooks/useRequestGuard.ts';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges.ts';
+import AllianceBenefitCard from './AllianceBenefitCard.tsx';
+import AllianceBenefitForm, {
+  type BeneficioFormValues,
+} from './AllianceBenefitForm.tsx';
 
 const ESTADOS: Record<EstadoAlianza, { texto: string; clase: string }> = {
   pendiente: { texto: 'Pendiente', clase: 'is-soon' },
@@ -14,16 +23,26 @@ const ESTADOS: Record<EstadoAlianza, { texto: string; clase: string }> = {
   rechazada: { texto: 'Rechazada', clase: 'is-danger' },
 };
 
-const FORM_BENEFICIO = {
-  titulo: '',
-  descripcion: '',
-  tipo: 'gratis',
-  descuento: '',
-  costo_desbloqueo: '0',
-  terminos_condiciones: 'Válido para clientes de ambos negocios durante la alianza.',
-  vigencia_dias: '7',
-  cantidad_disponible: '',
-  status: true,
+const ACCIONES: Record<string, string> = {
+  solicitud: 'Propuesta enviada',
+  aceptacion: 'Alianza aceptada',
+  rechazo: 'Propuesta rechazada',
+  finalizacion: 'Alianza finalizada',
+  recompensa: 'Beneficio creado',
+  beneficio_editado: 'Beneficio actualizado',
+  beneficio_desactivado: 'Beneficio desactivado',
+  beneficio_aprobado: 'Beneficio aprobado',
+  beneficio_rechazado: 'Beneficio rechazado',
+  beneficio_revocado: 'Autorización revocada',
+};
+
+const ERRORES: Record<string, string> = {
+  campo_inmutable: 'Las condiciones económicas ya fueron aprobadas. Desactiva el beneficio y crea uno nuevo para cambiarlas.',
+  aprobacion_invalida: 'Otro propietario ya respondió esta solicitud. Actualiza la página para ver el estado.',
+  sin_permiso_alianza: 'Solo el propietario del negocio que aporta los puntos puede aprobar o revocar este beneficio.',
+  funcionalidad_no_disponible: 'La modalidad de beneficios con puntos no está habilitada en este entorno.',
+  limite_plan: 'Alcanzaste el límite de recompensas de tu plan. Desactiva otra o revisa tu plan.',
+  sucursal_no_autorizada: 'La sucursal seleccionada no está autorizada para este beneficio.',
 };
 
 function fecha(value: string) {
@@ -57,6 +76,21 @@ function estadoAlianza(detalle: AlianzaDetalle) {
   return ESTADOS[detalle.status];
 }
 
+function isoLocal(value: string) {
+  return value ? new Date(value).toISOString() : null;
+}
+
+function mensajeError(err: unknown, respaldo: string) {
+  if (err instanceof ApiError) {
+    const codigo = err.codigo;
+    if (codigo && ERRORES[codigo]) return ERRORES[codigo];
+    return err.message || respaldo;
+  }
+  return err instanceof Error ? err.message : respaldo;
+}
+
+type Editor = { mode: 'create' } | { mode: 'edit'; recompensa: RecompensaAlianza };
+
 export default function AllianceDetail({
   businessId,
   allianceId,
@@ -76,11 +110,11 @@ export default function AllianceDetail({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
-  const [showBenefit, setShowBenefit] = useState(false);
-  const [form, setForm] = useState({ ...FORM_BENEFICIO });
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [formDirty, setFormDirty] = useState(false);
+  const [sucursales, setSucursales] = useState<SucursalResumen[]>([]);
   const requestGuard = useRequestGuard(businessId);
-  const dirty = showBenefit && Boolean(form.titulo.trim() || form.descripcion.trim());
-  const { confirmClose } = useUnsavedChanges(dirty);
+  const { confirmClose } = useUnsavedChanges(formDirty);
 
   const cargar = useCallback(async () => {
     const vigente = requestGuard();
@@ -90,14 +124,9 @@ export default function AllianceDetail({
       const respuesta = await api.getAlliance(businessId, allianceId);
       if (!vigente()) return;
       setDetalle(respuesta);
-      const dias = diasHasta(respuesta.fecha_fin);
-      setForm((actual) => ({
-        ...actual,
-        vigencia_dias: String(Math.max(1, Math.min(30, dias || 1))),
-      }));
     } catch (err) {
       if (!vigente()) return;
-      setError(err instanceof Error ? err.message : 'No se pudo cargar la alianza.');
+      setError(mensajeError(err, 'No se pudo cargar la alianza.'));
     } finally {
       if (vigente()) setLoading(false);
     }
@@ -107,6 +136,18 @@ export default function AllianceDetail({
     if (!dialog.current?.open) dialog.current?.showModal();
     void cargar();
   }, [cargar]);
+
+  useEffect(() => {
+    let activo = true;
+    api.getBranches()
+      .then((datos) => {
+        if (activo) setSucursales(datos.filter((item) => item.negocio === businessId && item.status));
+      })
+      .catch(() => {
+        // Las sucursales son opcionales; el backend valida las seleccionadas.
+      });
+    return () => { activo = false; };
+  }, [businessId]);
 
   function solicitarCierre() {
     if (busy) return;
@@ -134,7 +175,7 @@ export default function AllianceDetail({
       setOk(aceptar ? 'La alianza está activa.' : 'La solicitud fue rechazada.');
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo responder la solicitud.');
+      setError(mensajeError(err, 'No se pudo responder la solicitud.'));
     } finally {
       setBusy(false);
     }
@@ -144,7 +185,7 @@ export default function AllianceDetail({
     if (!detalle) return;
     const confirmado = await confirm({
       title: '¿Finalizar la alianza?',
-      message: 'Los beneficios de la alianza dejarán de estar disponibles. El historial se conserva.',
+      message: 'Los beneficios dejarán de emitirse y no se podrán adquirir nuevos cupones. Los cupones ya obtenidos conservan su vigencia.',
       action: 'Finalizar alianza',
     });
     if (!confirmado) return;
@@ -154,80 +195,183 @@ export default function AllianceDetail({
     try {
       const actualizada = await api.finalizeAlliance(businessId, allianceId);
       setDetalle(actualizada);
-      setOk('La alianza quedó finalizada.');
+      setOk('La alianza quedó finalizada. Los cupones existentes siguen vigentes.');
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo finalizar la alianza.');
+      setError(mensajeError(err, 'No se pudo finalizar la alianza.'));
     } finally {
       setBusy(false);
     }
   }
 
-  async function guardarBeneficio(event: FormEvent) {
-    event.preventDefault();
-    if (!detalle) return;
+  async function cambiarAprobacion(recompensa: RecompensaAlianza, accion: 'aprobar' | 'rechazar' | 'revocar') {
+    const confirmado = await confirm({
+      title: accion === 'aprobar'
+        ? '¿Aprobar este beneficio?'
+        : accion === 'rechazar' ? '¿Rechazar este beneficio?' : '¿Revocar la autorización?',
+      message: accion === 'aprobar'
+        ? `Los clientes podrán usar sus puntos de tu negocio para obtener “${recompensa.titulo}”.`
+        : accion === 'rechazar'
+          ? 'El beneficio no se publicará en el catálogo de tus clientes.'
+          : 'Se bloquearán nuevas adquisiciones. Los cupones ya emitidos seguirán siendo canjeables.',
+      action: accion === 'aprobar' ? 'Aprobar beneficio' : accion === 'rechazar' ? 'Rechazar beneficio' : 'Revocar autorización',
+    });
+    if (!confirmado) return;
     setBusy(true);
     setError(null);
     setOk(null);
     try {
-      await api.createAllianceReward(businessId, allianceId, {
-        titulo: form.titulo.trim(),
-        descripcion: form.descripcion.trim(),
-        tipo: form.tipo,
-        descuento: form.tipo === 'gratis' ? null : Number(form.descuento || 0),
-        costo_desbloqueo: Number(form.costo_desbloqueo || 0),
-        terminos_condiciones: form.terminos_condiciones.trim(),
-        vigencia_dias: Number(form.vigencia_dias),
-        cantidad_disponible: form.cantidad_disponible
-          ? Number(form.cantidad_disponible) : null,
-        status: form.status,
-      });
-      setShowBenefit(false);
-      setForm({ ...FORM_BENEFICIO });
-      setOk('Beneficio agregado a la alianza.');
+      if (accion === 'aprobar') await api.approveAllianceReward(recompensa.id);
+      else if (accion === 'rechazar') await api.rejectAllianceReward(recompensa.id);
+      else await api.revokeAllianceReward(recompensa.id);
+      setOk(accion === 'aprobar'
+        ? 'Beneficio aprobado y disponible para tus clientes.'
+        : accion === 'rechazar' ? 'Beneficio rechazado.' : 'Autorización revocada.');
       await cargar();
       onChanged();
     } catch (err) {
-      if (err instanceof ApiError && err.codigo === 'limite_plan') {
-        setError(`${err.message} Revisa el plan o desactiva otra recompensa.`);
-      } else {
-        setError(err instanceof Error ? err.message : 'No se pudo agregar el beneficio.');
-      }
+      setError(mensajeError(err, 'No se pudo actualizar la aprobación.'));
     } finally {
       setBusy(false);
     }
   }
 
-  function agregarBeneficio() {
-    if (!detalle) return;
-    const dias = diasHasta(detalle.fecha_fin);
-    setForm({
-      ...FORM_BENEFICIO,
-      vigencia_dias: String(Math.max(1, Math.min(30, dias || 1))),
+  async function cambiarEstado(recompensa: RecompensaAlianza) {
+    const confirmado = await confirm({
+      title: recompensa.status ? '¿Desactivar este beneficio?' : '¿Activar este beneficio?',
+      message: recompensa.status
+        ? 'Dejarán de emitirse o adquirirse nuevos cupones. Los cupones ya emitidos conservan su vigencia.'
+        : 'El beneficio volverá a estar disponible según sus condiciones y campaña.',
+      action: recompensa.status ? 'Desactivar beneficio' : 'Activar beneficio',
     });
-    setShowBenefit(true);
-    setError(null);
-    setOk(null);
-  }
-
-  async function cambiarEstadoBeneficio(recompensa: RecompensaAlianza) {
+    if (!confirmado) return;
     setBusy(true);
     setError(null);
     setOk(null);
     try {
-      await api.updateReward(recompensa.id, { status: !recompensa.status });
+      await api.updateAllianceReward(recompensa.id, { status: !recompensa.status });
       setOk(recompensa.status ? 'Beneficio desactivado.' : 'Beneficio activado.');
       await cargar();
       onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cambiar el beneficio.');
+      setError(mensajeError(err, 'No se pudo cambiar el beneficio.'));
     } finally {
       setBusy(false);
     }
   }
 
+  function construirPayload(values: BeneficioFormValues) {
+    const base: Record<string, unknown> = {
+      titulo: values.titulo.trim(),
+      descripcion: values.descripcion.trim(),
+      terminos_condiciones: values.terminos_condiciones.trim(),
+      frecuencia_obtencion: values.frecuencia_obtencion,
+      maximo_por_cliente: values.maximo_por_cliente ? Number(values.maximo_por_cliente) : null,
+      cantidad_disponible: values.cantidad_disponible === '' ? null : Number(values.cantidad_disponible),
+      campana_inicio: isoLocal(values.campana_inicio),
+      campana_fin: isoLocal(values.campana_fin),
+      ambito_canje: values.ambito_canje,
+      sucursales_autorizadas: values.ambito_canje === 'seleccionadas'
+        ? values.sucursales_autorizadas : [],
+      status: values.status,
+    };
+
+    if (editor?.mode === 'create') {
+      return {
+        ...base,
+        modalidad_alianza: values.modalidad_alianza,
+        negocio_fuente: aliado?.id,
+        costo_desbloqueo: values.modalidad_alianza === 'puntos'
+          ? Number(values.costo_desbloqueo) : 0,
+        tipo: values.tipo,
+        descuento: values.tipo === 'gratis' ? null : Number(values.descuento),
+        vigencia_dias: Number(values.vigencia_dias),
+      };
+    }
+
+    if (editor?.mode === 'edit') {
+      const recompensa = editor.recompensa;
+      if (recompensa.modalidad_alianza === 'puntos' && recompensa.aprobacion_fuente === 'aprobada') {
+        return {
+          titulo: values.titulo.trim(),
+          descripcion: values.descripcion.trim(),
+          status: values.status,
+        };
+      }
+      if (recompensa.modalidad_alianza === 'puntos') {
+        return {
+          ...base,
+          negocio_fuente: aliado?.id,
+          tipo: values.tipo,
+          descuento: values.tipo === 'gratis' ? null : Number(values.descuento),
+          costo_desbloqueo: Number(values.costo_desbloqueo),
+        };
+      }
+      return base;
+    }
+    return base;
+  }
+
+  async function guardarBeneficio(values: BeneficioFormValues) {
+    if (!detalle || !editor) return;
+    setBusy(true);
+    setError(null);
+    setOk(null);
+    try {
+      const payload = construirPayload(values);
+      if (editor.mode === 'create') {
+        await api.createAllianceReward(businessId, allianceId, payload);
+        setOk(values.modalidad_alianza === 'puntos'
+          ? 'Beneficio enviado. El aliado debe aprobarlo antes de publicarse.'
+          : 'Beneficio creado y disponible para clientes del aliado.');
+      } else {
+        await api.updateAllianceReward(editor.recompensa.id, payload);
+        setOk(editor.recompensa.modalidad_alianza === 'puntos'
+          && editor.recompensa.aprobacion_fuente === 'aprobada'
+          ? 'Datos del beneficio actualizados.'
+          : 'Beneficio actualizado. Si cambiaste condiciones económicas, el aliado deberá aprobarlo de nuevo.');
+      }
+      setEditor(null);
+      setFormDirty(false);
+      await cargar();
+      onChanged();
+    } catch (err) {
+      setError(mensajeError(err, 'No se pudo guardar el beneficio.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelarEditor() {
+    confirmClose(() => {
+      setEditor(null);
+      setFormDirty(false);
+      setError(null);
+    });
+  }
+
   const estado = detalle ? estadoAlianza(detalle) : ESTADOS.pendiente;
-  const otro = detalle?.direccion === 'recibida' ? detalle.negocio1 : detalle?.negocio2;
+  const miNegocio = detalle
+    ? (detalle.negocio1.id === businessId ? detalle.negocio1 : detalle.negocio2)
+    : null;
+  const aliado = detalle
+    ? (detalle.negocio1.id === businessId ? detalle.negocio2 : detalle.negocio1)
+    : null;
+  const ofrecidos = detalle?.recompensas.filter((item) => item.negocio === businessId) ?? [];
+  const recibidos = detalle?.recompensas.filter((item) => item.negocio !== businessId) ?? [];
+  const nombreEmisor = (recompensa: RecompensaAlianza) => {
+    if (!detalle) return '';
+    return recompensa.negocio === detalle.negocio1.id
+      ? detalle.negocio1.nombre : detalle.negocio2.nombre;
+  };
+  const nombreFuente = (recompensa: RecompensaAlianza) => {
+    if (!detalle) return '';
+    return recompensa.negocio_fuente === detalle.negocio1.id
+      ? detalle.negocio1.nombre : recompensa.negocio_fuente === detalle.negocio2.id
+        ? detalle.negocio2.nombre : '';
+  };
+  const puedeAgregar = detalle?.puede_agregar_beneficio === true
+    && detalle.status === 'activa' && detalle.vigente;
 
   return (
     <dialog
@@ -243,9 +387,18 @@ export default function AllianceDetail({
         <div>
           <span className="portal-eyebrow">Alianza comercial</span>
           <h2 id={`${id}-title`}>
-            {loading || !detalle ? 'Detalle de la alianza' : otro?.nombre ?? 'Alianza'}
+            {loading || !detalle ? 'Detalle de la alianza' : aliado?.nombre ?? 'Alianza'}
           </h2>
-          {detalle ? <p>{detalle.direccion === 'recibida' ? 'Solicitud recibida' : 'Alianza con'} · {detalle.negocio1.nombre} ↔ {detalle.negocio2.nombre}</p> : null}
+          {detalle ? (
+            <p>
+              {detalle.status === 'pendiente' && detalle.direccion === 'enviada'
+                ? `Propuesta enviada a ${aliado?.nombre ?? 'tu aliado'}`
+                : detalle.direccion === 'recibida'
+                  ? `Solicitud recibida de ${aliado?.nombre ?? 'tu aliado'}`
+                  : `Alianza con ${aliado?.nombre ?? 'tu aliado'}`}
+              {' · '}Tú: {miNegocio?.nombre}
+            </p>
+          ) : null}
         </div>
         <button type="button" className="portal-button-secondary" onClick={solicitarCierre} disabled={busy}>
           Cerrar
@@ -264,10 +417,12 @@ export default function AllianceDetail({
             <div>
               <span className={`portal-badge ${estado.clase}`}>{estado.texto}</span>
               <p>{detalle.condicion_participacion}</p>
+              <small className="portal-muted">Mensaje de la propuesta</small>
             </div>
             <dl className="portal-details">
               <div><dt>Vigencia</dt><dd>{fecha(detalle.fecha_inicio)} — {fecha(detalle.fecha_fin)}</dd></div>
               <div><dt>Solicitada</dt><dd>{fecha(detalle.fecha_solicitud)}</dd></div>
+              {detalle.fecha_respuesta ? <div><dt>Respondida</dt><dd>{fechaHora(detalle.fecha_respuesta)}</dd></div> : null}
               {detalle.creado_por_correo ? <div><dt>Propuesta por</dt><dd>{detalle.creado_por_correo}</dd></div> : null}
               {detalle.respondido_por_correo ? <div><dt>Respondida por</dt><dd>{detalle.respondido_por_correo}</dd></div> : null}
             </dl>
@@ -292,143 +447,101 @@ export default function AllianceDetail({
             </div>
           ) : null}
 
-          <section className="portal-alliance-section" aria-labelledby={`${id}-beneficios`}>
+          <section className="portal-alliance-section" aria-labelledby={`${id}-ofrecemos`}>
             <div className="portal-alliance-section-head">
               <div>
-                <h3 id={`${id}-beneficios`}>Beneficios</h3>
-                <p className="portal-muted">Recompensas que los clientes pueden adquirir en cada negocio.</p>
+                <h3 id={`${id}-ofrecemos`}>Beneficios que ofrecemos</h3>
+                <p className="portal-muted">
+                  Recompensas de tu negocio para los clientes de {aliado?.nombre ?? 'tu aliado'}.
+                </p>
               </div>
-              {detalle.puede_agregar_beneficio && !showBenefit ? (
-                <button type="button" className="portal-button-secondary" onClick={agregarBeneficio}>
-                  Agregar beneficio
+              {puedeAgregar && !editor ? (
+                <button type="button" className="portal-button" onClick={() => setEditor({ mode: 'create' })}>
+                  Crear beneficio
                 </button>
               ) : null}
             </div>
 
-            {detalle.recompensas.length > 0 ? (
+            {editor ? (
+              <AllianceBenefitForm
+                key={editor.mode === 'edit' ? `edit-${editor.recompensa.id}` : 'create'}
+                aliado={aliado ? { id: aliado.id, nombre: aliado.nombre } : { id: 0, nombre: 'tu aliado' }}
+                recompensa={editor.mode === 'edit' ? editor.recompensa : undefined}
+                sucursales={sucursales}
+                diasMaximos={Math.max(1, diasHasta(detalle.fecha_fin) + 1)}
+                busy={busy}
+                error={error}
+                onCancel={cancelarEditor}
+                onSubmit={(values) => void guardarBeneficio(values)}
+                onDirtyChange={setFormDirty}
+              />
+            ) : null}
+
+            {ofrecidos.length > 0 ? (
               <ul className="portal-alliance-benefits">
-                {detalle.recompensas.map((recompensa) => (
-                  <Beneficio
+                {ofrecidos.map((recompensa) => (
+                  <AllianceBenefitCard
                     key={recompensa.id}
                     recompensa={recompensa}
-                    negocioNombre={
-                      recompensa.negocio === detalle.negocio1.id
-                        ? detalle.negocio1.nombre
-                        : detalle.negocio2.nombre
-                    }
-                    puedeAdministrar={recompensa.negocio === businessId}
+                    negocioNombre={nombreEmisor(recompensa)}
+                    aliadoNombre={nombreFuente(recompensa)}
+                    esPropio
                     busy={busy}
-                    onToggle={() => void cambiarEstadoBeneficio(recompensa)}
+                    onEdit={() => {
+                      setError(null);
+                      setOk(null);
+                      setEditor({ mode: 'edit', recompensa });
+                    }}
+                    onToggle={() => void cambiarEstado(recompensa)}
                   />
                 ))}
               </ul>
-            ) : (
-              <p className="portal-muted">Aún no hay beneficios agregados.</p>
-            )}
-
-            {showBenefit ? (
-              <form className="portal-form portal-alliance-benefit-form" onSubmit={guardarBeneficio}>
-                <h4>Nuevo beneficio</h4>
-                <div className="portal-form-grid">
-                  <label className="portal-form-wide" htmlFor={`${id}-benefit-title`}>
-                    <span>Título</span>
-                    <input
-                      id={`${id}-benefit-title`}
-                      value={form.titulo}
-                      onChange={(event) => setForm({ ...form, titulo: event.target.value })}
-                      maxLength={150}
-                      required
-                    />
-                  </label>
-                  <label htmlFor={`${id}-benefit-type`}>
-                    <span>Tipo</span>
-                    <select
-                      id={`${id}-benefit-type`}
-                      value={form.tipo}
-                      onChange={(event) => setForm({ ...form, tipo: event.target.value })}
-                    >
-                      <option value="gratis">Producto o servicio gratis</option>
-                      <option value="descuento">Descuento porcentual</option>
-                      <option value="descuento_fijo">Descuento de monto fijo</option>
-                    </select>
-                  </label>
-                  {form.tipo !== 'gratis' ? (
-                    <label htmlFor={`${id}-benefit-discount`}>
-                      <span>{form.tipo === 'descuento' ? 'Porcentaje' : 'Monto'}</span>
-                      <input
-                        id={`${id}-benefit-discount`}
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        value={form.descuento}
-                        onChange={(event) => setForm({ ...form, descuento: event.target.value })}
-                        required
-                      />
-                    </label>
-                  ) : null}
-                  <label htmlFor={`${id}-benefit-cost`}>
-                    <span>Costo en puntos</span>
-                    <input
-                      id={`${id}-benefit-cost`}
-                      type="number"
-                      min="0"
-                      value={form.costo_desbloqueo}
-                      onChange={(event) => setForm({ ...form, costo_desbloqueo: event.target.value })}
-                      required
-                    />
-                  </label>
-                  <label htmlFor={`${id}-benefit-days`}>
-                    <span>Vigencia del cupón (días)</span>
-                    <input
-                      id={`${id}-benefit-days`}
-                      type="number"
-                      min="1"
-                      value={form.vigencia_dias}
-                      onChange={(event) => setForm({ ...form, vigencia_dias: event.target.value })}
-                      required
-                    />
-                  </label>
-                  <label htmlFor={`${id}-benefit-stock`}>
-                    <span>Stock (vacío = ilimitado)</span>
-                    <input
-                      id={`${id}-benefit-stock`}
-                      type="number"
-                      min="0"
-                      value={form.cantidad_disponible}
-                      onChange={(event) => setForm({ ...form, cantidad_disponible: event.target.value })}
-                    />
-                  </label>
-                  <label className="portal-form-wide" htmlFor={`${id}-benefit-description`}>
-                    <span>Descripción</span>
-                    <textarea
-                      id={`${id}-benefit-description`}
-                      rows={2}
-                      value={form.descripcion}
-                      onChange={(event) => setForm({ ...form, descripcion: event.target.value })}
-                      required
-                    />
-                  </label>
-                  <label className="portal-form-wide" htmlFor={`${id}-benefit-terms`}>
-                    <span>Términos y condiciones</span>
-                    <textarea
-                      id={`${id}-benefit-terms`}
-                      rows={2}
-                      value={form.terminos_condiciones}
-                      onChange={(event) => setForm({ ...form, terminos_condiciones: event.target.value })}
-                      required
-                    />
-                  </label>
-                </div>
-                <div className="portal-form-actions">
-                  <button type="button" className="portal-button-secondary" onClick={() => setShowBenefit(false)} disabled={busy}>
-                    Cancelar
-                  </button>
-                  <button type="submit" className="portal-button" disabled={busy}>
-                    {busy ? 'Guardando...' : 'Agregar beneficio'}
-                  </button>
-                </div>
-              </form>
+            ) : !editor ? (
+              <PortalEmpty
+                title="Aún no ofreces beneficios"
+                message={puedeAgregar
+                  ? 'Crea el primer beneficio para los clientes de tu aliado.'
+                  : 'La alianza debe estar activa para configurar beneficios.'}
+              />
             ) : null}
+          </section>
+
+          <section className="portal-alliance-section" aria-labelledby={`${id}-recibimos`}>
+            <div className="portal-alliance-section-head">
+              <div>
+                <h3 id={`${id}-recibimos`}>Beneficios que recibimos</h3>
+                <p className="portal-muted">
+                  Recompensas de {aliado?.nombre ?? 'tu aliado'} para tus clientes.
+                  {aliado ? ' Cuando usan puntos, se descuentan de tu negocio y tú autorizas el beneficio.' : ''}
+                </p>
+              </div>
+            </div>
+
+            {recibidos.length > 0 ? (
+              <ul className="portal-alliance-benefits">
+                {recibidos.map((recompensa) => {
+                  const esFuente = recompensa.negocio_fuente === businessId;
+                  return (
+                    <AllianceBenefitCard
+                      key={recompensa.id}
+                      recompensa={recompensa}
+                      negocioNombre={nombreEmisor(recompensa)}
+                      aliadoNombre={nombreFuente(recompensa)}
+                      esPropio={false}
+                      busy={busy}
+                      onApprove={esFuente ? () => void cambiarAprobacion(recompensa, 'aprobar') : undefined}
+                      onReject={esFuente ? () => void cambiarAprobacion(recompensa, 'rechazar') : undefined}
+                      onRevoke={esFuente ? () => void cambiarAprobacion(recompensa, 'revocar') : undefined}
+                    />
+                  );
+                })}
+              </ul>
+            ) : (
+              <PortalEmpty
+                title="Sin beneficios del aliado"
+                message={`${aliado?.nombre ?? 'Tu aliado'} aún no ofrece beneficios a tus clientes.`}
+              />
+            )}
           </section>
 
           <section className="portal-alliance-section" aria-labelledby={`${id}-historial`}>
@@ -436,7 +549,7 @@ export default function AllianceDetail({
             <ol className="portal-alliance-timeline">
               {detalle.eventos.map((evento) => (
                 <li key={evento.id}>
-                  <strong>{evento.accion}</strong>
+                  <strong>{ACCIONES[evento.accion] ?? evento.accion}</strong>
                   <span>{evento.detalle}</span>
                   <small>{fechaHora(evento.fecha)}{evento.actor_correo ? ` · ${evento.actor_correo}` : ''}</small>
                 </li>
@@ -446,40 +559,5 @@ export default function AllianceDetail({
         </>
       ) : null}
     </dialog>
-  );
-}
-
-function Beneficio({
-  recompensa,
-  negocioNombre,
-  puedeAdministrar,
-  busy,
-  onToggle,
-}: {
-  recompensa: RecompensaAlianza;
-  negocioNombre: string;
-  puedeAdministrar: boolean;
-  busy: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <li>
-      <div>
-        <strong>{recompensa.titulo}</strong>
-        <p>{recompensa.descripcion}</p>
-        <small className="portal-muted">Ofrecido por {negocioNombre}</small>
-      </div>
-      <div className="portal-alliance-benefit-meta">
-        <span className={recompensa.status ? 'portal-badge is-on' : 'portal-badge'}>
-          {recompensa.status ? 'Disponible' : 'Inactivo'}
-        </span>
-        <small>{recompensa.costo_desbloqueo} puntos · {recompensa.vigencia_dias ?? '—'} días</small>
-        {puedeAdministrar ? (
-          <button type="button" className="portal-row-action" onClick={onToggle} disabled={busy}>
-            {recompensa.status ? 'Desactivar' : 'Activar'}
-          </button>
-        ) : null}
-      </div>
-    </li>
   );
 }

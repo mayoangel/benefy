@@ -52,6 +52,8 @@ test('alliances page lets Free receive proposals while sending stays Premium', a
   await page.goto('/portal/negocio/1/alianzas');
   await expect(page.getByRole('heading', { name: 'Alianzas comerciales' })).toBeVisible();
   await expect(page.getByText(/puedes recibir, aceptar y rechazar solicitudes/)).toBeVisible();
+  await expect(page.getByRole('tab', { name: /Activas/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: /Descubrir/ }).click();
   await expect(page.getByRole('button', { name: 'Proponer alianza' })).toBeDisabled();
   await page.getByRole('tab', { name: /Recibidas/ }).click();
   await expect(page.getByRole('heading', { name: 'Panadería Norte' })).toBeVisible();
@@ -59,6 +61,9 @@ test('alliances page lets Free receive proposals while sending stays Premium', a
   const dialog = page.getByRole('dialog', { name: 'Panadería Norte' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Aceptar alianza' })).toBeEnabled();
+  await expect(dialog.getByText('Beneficios que ofrecemos')).toBeVisible();
+  await expect(dialog.getByText('Beneficios que recibimos')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Aprobar' })).toBeVisible();
 });
 
 test('admin retains global tables and distinct table names', async ({ page }) => {

@@ -20,7 +20,7 @@ import {
   useNotificacionesQuery,
   usePerfilQuery,
 } from './queries';
-import type { NegocioDirectorio, RecompensaCatalogo } from '../lib/api';
+import type { NegocioDirectorio, RecompensaAliada, RecompensaCatalogo } from '../lib/api';
 import { ApiError } from '../lib/api';
 import { estadoRecompensa } from '../lib/loyalty';
 import { Button, Card, Copy, Heading, Notice, Screen, Skeleton, useUiStyles } from './ui';
@@ -199,6 +199,33 @@ function BusinessCard({ negocio, wide }: { negocio: NegocioDirectorio; wide: boo
   </Pressable>;
 }
 
+function recompensaAliadaVista(recompensa: RecompensaAliada, fuenteNombre: string): RecompensaCatalogo {
+  return {
+    id: recompensa.id,
+    titulo: recompensa.titulo,
+    descripcion: recompensa.descripcion,
+    tipo: recompensa.tipo,
+    descuento: recompensa.descuento,
+    costo_desbloqueo: recompensa.costo_desbloqueo,
+    terminos_condiciones: recompensa.terminos_condiciones,
+    fecha_expiracion: recompensa.fecha_expiracion,
+    vigencia_dias: recompensa.vigencia_dias,
+    cantidad_disponible: recompensa.cantidad_disponible,
+    negocio: recompensa.negocio_canje.id,
+    alianza: null,
+    negocio_nombre: recompensa.emisor.nombre,
+    negocio_logo_url: recompensa.emisor.logo_url,
+    negocio_banner_url: null,
+    es_alianza: true,
+    modalidad_alianza: recompensa.modalidad,
+    negocio_puntos: recompensa.negocio_puntos,
+    negocio_canje: recompensa.negocio_canje,
+    frecuencia_texto: recompensa.frecuencia_texto,
+    fuente_nombre: fuenteNombre,
+    estado_disponibilidad: recompensa.estado_disponibilidad,
+  };
+}
+
 export function BusinessScreen() {
   const { colors } = useBenefyTheme();
   const styles = useUiStyles();
@@ -233,14 +260,33 @@ export function BusinessScreen() {
       {data.sucursales.map(sucursal => <Copy key={sucursal.id}>{sucursal.nombre} · {sucursal.direccion}, {sucursal.ciudad}</Copy>)}
     </Card>
     <Card>
-      <Heading>Recompensas disponibles</Heading>
+      <Heading>Recompensas propias del negocio</Heading>
       {data.recompensas.length === 0 && <Copy>Este negocio no tiene recompensas disponibles por ahora.</Copy>}
       {data.recompensas.slice(0, 4).map(recompensa => <Copy key={recompensa.id}>
         {recompensa.titulo} · {recompensa.costo_desbloqueo} pts
       </Copy>)}
       <Button label="Ver tienda de cupones" icon="redeem"
         onPress={() => router.push({ pathname: '/(tabs)/(home)/shop/[id]', params: { id: String(negocio.id) } })} />
-      <Button label="Beneficios con aliados" kind="quiet" icon="handshake"
+    </Card>
+    <Card>
+      <Heading>Beneficios de negocios aliados</Heading>
+      <Copy>Beneficios que puedes obtener por visitar este negocio o con los puntos que tienes aquí.</Copy>
+      {(() => {
+        const aliadas = data.recompensas_aliadas ?? [];
+        const porVisita = aliadas.filter(item => item.modalidad === 'visita');
+        const conPuntos = aliadas.filter(item => item.modalidad === 'puntos');
+        if (aliadas.length === 0) return <Copy>Este negocio aún no tiene beneficios de aliados.</Copy>;
+        return <>
+          <Copy>Por visitar: {porVisita.length} · Con tus puntos: {conPuntos.length}</Copy>
+          {porVisita.slice(0, 2).map(item => <Copy key={`visita-${item.id}`}>
+            {item.emisor.nombre}: {item.titulo} · se obtiene al visitar este negocio
+          </Copy>)}
+          {conPuntos.slice(0, 2).map(item => <Copy key={`puntos-${item.id}`}>
+            {item.emisor.nombre}: {item.titulo} · {item.costo_desbloqueo} puntos de {negocio.nombre}
+          </Copy>)}
+        </>;
+      })()}
+      <Button label="Ver beneficios de aliados" icon="handshake" kind="quiet"
         onPress={() => router.push({ pathname: '/business-allies/[id]', params: { id: String(negocio.id) } })} />
       <Button label="Mis cupones de este negocio" kind="quiet" icon="confirmation-number"
         onPress={() => router.push({ pathname: '/business-coupons/[id]', params: { id: String(negocio.id) } })} />
@@ -267,7 +313,12 @@ function RewardCatalog({ alliesOnly = false }: { alliesOnly?: boolean }) {
   const catalogo = useCatalogoQuery(Number.isFinite(negocioId) ? negocioId : undefined);
   const billetera = useBilleteraQuery();
   const puntos = billetera.data?.saldos.find(item => item.negocio === negocioId)?.saldo_actual ?? 0;
-  const items = (catalogo.data?.recompensas ?? []).filter(item => !alliesOnly || item.es_alianza);
+  const negocioNombre = catalogo.data?.negocio.nombre ?? 'este negocio';
+  const items = alliesOnly
+    ? (catalogo.data?.recompensas_aliadas ?? []).map(item => recompensaAliadaVista(item, negocioNombre))
+    : (catalogo.data?.recompensas ?? []);
+  const porVisita = items.filter(item => item.modalidad_alianza === 'visita');
+  const conPuntos = items.filter(item => item.modalidad_alianza === 'puntos');
   const selected = selection?.businessId === negocioId
     ? items.find(item => item.id === selection.reward.id) ?? selection.reward
     : undefined;
@@ -280,22 +331,40 @@ function RewardCatalog({ alliesOnly = false }: { alliesOnly?: boolean }) {
   return <View style={styles.flex}>
     <View style={styles.flex} accessibilityElementsHidden={!!selected}
       importantForAccessibility={selected ? 'no-hide-descendants' : 'auto'}>
-      <Screen title={alliesOnly ? 'Beneficios con aliados' : 'Tienda de cupones'} subtitle={negocio?.nombre} expanded>
+      <Screen title={alliesOnly ? 'Beneficios de aliados' : 'Tienda de cupones'} subtitle={negocio?.nombre} expanded>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.brand,
           padding: 16, borderRadius: 18 }}>
           <MaterialIcons name="account-balance-wallet" size={24} color={colors.mint} />
           <View style={styles.flex}>
-            <Copy>Saldo disponible</Copy>
+            <Copy>{alliesOnly ? `Tus puntos en ${negocioNombre}` : 'Saldo disponible'}</Copy>
             <Text style={{ color: colors.onBrand, fontSize: 26, fontWeight: '800' }}>{puntos} pts</Text>
           </View>
         </View>
-        {items.length === 0 && <Notice title={alliesOnly ? 'No hay beneficios de alianza activos' : 'No hay recompensas disponibles'} />}
-        {items.length > 0 && <View style={wide ? responsiveStyles.grid : directoryStyles.list}>
-          {items.map(item => <CouponCatalogCard key={item.id}
-            reward={item} balance={puntos} businessName={item.negocio_nombre || negocio?.nombre || 'Benefy'}
-            bannerUrl={negocio?.banner_url} wide={wide}
-            onPress={() => setSelection({ businessId: negocioId, reward: item })} />)}
-        </View>}
+        {alliesOnly ? <>
+          {items.length === 0 && <Notice title="No hay beneficios de aliados activos" />}
+          {porVisita.length > 0 && <Heading>Por visitar {negocioNombre}</Heading>}
+          {porVisita.length > 0 && <View style={wide ? responsiveStyles.grid : directoryStyles.list}>
+            {porVisita.map(item => <CouponCatalogCard key={item.id}
+              reward={item} balance={puntos} businessName={item.negocio_nombre || 'Aliado'}
+              fuenteNombre={negocioNombre} bannerUrl={null} wide={wide}
+              onPress={() => setSelection({ businessId: negocioId, reward: item })} />)}
+          </View>}
+          {conPuntos.length > 0 && <Heading>Con tus puntos de {negocioNombre}</Heading>}
+          {conPuntos.length > 0 && <View style={wide ? responsiveStyles.grid : directoryStyles.list}>
+            {conPuntos.map(item => <CouponCatalogCard key={item.id}
+              reward={item} balance={puntos} businessName={item.negocio_nombre || 'Aliado'}
+              fuenteNombre={negocioNombre} bannerUrl={null} wide={wide}
+              onPress={() => setSelection({ businessId: negocioId, reward: item })} />)}
+          </View>}
+        </> : <>
+          {items.length === 0 && <Notice title="No hay recompensas disponibles" />}
+          {items.length > 0 && <View style={wide ? responsiveStyles.grid : directoryStyles.list}>
+            {items.map(item => <CouponCatalogCard key={item.id}
+              reward={item} balance={puntos} businessName={item.negocio_nombre || negocio?.nombre || 'Benefy'}
+              bannerUrl={negocio?.banner_url} wide={wide}
+              onPress={() => setSelection({ businessId: negocioId, reward: item })} />)}
+          </View>}
+        </>}
       </Screen>
     </View>
     {selected && <RewardDetail key={selected.id} reward={selected} puntos={puntos}
@@ -331,11 +400,18 @@ function RewardDetail({ reward, puntos, panel }: {
   const adquirir = useAdquirirCuponMutation();
   const obtained = adquirir.data?.cupon;
   const [error, setError] = useState('');
+  // La clave se conserva mientras el componente viva: un reintento tras un
+  // timeout reutiliza la misma clave y el backend no cobra ni emite dos veces.
+  const [clave] = useState(() => Crypto.randomUUID());
+  const esVisita = reward.modalidad_alianza === 'visita';
+  const esPuntosAliado = reward.modalidad_alianza === 'puntos';
+  const fuenteNombre = reward.negocio_puntos?.nombre || reward.fuente_nombre || 'el negocio';
+  const emisorNombre = reward.negocio_nombre || 'el negocio emisor';
   const status = estadoRecompensa(reward, puntos);
-  const disponible = status === 'Disponible';
+  const disponible = !esVisita && status === 'Disponible';
   const cost = reward.costo_desbloqueo;
   const faltantes = Math.max(0, cost - puntos);
-  const bloqueado = faltantes > 0 && status !== 'Vencida' && status !== 'Agotada';
+  const bloqueado = !esVisita && faltantes > 0 && status !== 'Vencida' && status !== 'Agotada';
   const progreso = cost > 0 ? Math.min(cost, Math.max(0, puntos)) : 0;
   const validity = reward.vigencia_dias
     ? `Vigencia: ${reward.vigencia_dias} días desde que lo obtienes`
@@ -347,13 +423,15 @@ function RewardDetail({ reward, puntos, panel }: {
     if (obtained || !disponible || adquirir.isPending) return;
     Alert.alert(
       'Obtener cupón',
-      `Gastarás ${reward.costo_desbloqueo} puntos. Tu saldo quedará en ${Math.max(0, puntos - reward.costo_desbloqueo)}.`,
+      esPuntosAliado
+        ? `Usarás ${cost} puntos de ${fuenteNombre}. Tu saldo ahí quedará en ${Math.max(0, puntos - cost)}. El cupón se canjea en ${emisorNombre}.`
+        : `Gastarás ${cost} puntos. Tu saldo quedará en ${Math.max(0, puntos - cost)}.`,
       [
         { text: 'Cancelar', style: 'cancel' },
         { text: 'Confirmar', onPress: () => {
           setError('');
           adquirir.mutate(
-            { recompensa: reward.id, clave: Crypto.randomUUID() },
+            { recompensa: reward.id, clave },
             {
               onError: err => {
                 if (err instanceof ApiError) setError(err.message);
@@ -373,23 +451,40 @@ function RewardDetail({ reward, puntos, panel }: {
         pathname: segments.includes('(wallet)') ? '/(tabs)/(wallet)/coupons' : '/(tabs)/(home)/coupons',
         params: { coupon: obtained.uuid },
       });
-    }} /> : disponible || adquirir.isPending
-      ? <Button label={adquirir.isPending ? 'Adquiriendo…' : `Obtener cupón por ${cost} pts`}
-        icon="redeem" disabled={adquirir.isPending} onPress={confirmar} />
-      : <Text style={[detailStyles.footerMessage, bloqueado && detailStyles.missing]}>
-        {bloqueado ? `Te faltan ${faltantes} ${faltantes === 1 ? 'punto' : 'puntos'} para obtenerlo` : status}
-      </Text>}
+    }} /> : esVisita
+      ? <Text style={detailStyles.footerMessage}>
+        Se obtiene al visitar {fuenteNombre}. No cuesta puntos.
+      </Text>
+      : disponible || adquirir.isPending
+        ? <Button label={adquirir.isPending ? 'Adquiriendo…' : `Obtener cupón por ${cost} pts`}
+          icon="redeem" disabled={adquirir.isPending} onPress={confirmar} />
+        : <Text style={[detailStyles.footerMessage, bloqueado && detailStyles.missing]}>
+          {bloqueado ? `Te faltan ${faltantes} ${faltantes === 1 ? 'punto' : 'puntos'} para obtenerlo` : status}
+        </Text>}
   </View>;
   const detail = <View style={detailStyles.content}>
     <CouponBanner url={reward.negocio_banner_url} />
     <View style={detailStyles.hero}>
       <Text accessibilityRole="header" style={detailStyles.rewardTitle}>{reward.titulo}</Text>
+      {reward.es_alianza && <Copy>Beneficio de {emisorNombre}</Copy>}
       {validity && !obtained && <Copy>{validity}</Copy>}
       {obtained && <Text accessibilityLiveRegion="polite" style={detailStyles.progressStatus}>Cupón obtenido</Text>}
     </View>
-    {!obtained && cost > 0 && <View style={detailStyles.progress}>
+    {esVisita ? <View style={detailStyles.conditions}>
+      <Heading>Así lo obtienes</Heading>
+      <Copy>Registra una visita válida en {fuenteNombre} y este cupón aparecerá en tu cartera.</Copy>
+      <Copy>Se canjea en {emisorNombre}. No se descuentan puntos.</Copy>
+      {reward.frecuencia_texto ? <Copy>{reward.frecuencia_texto}.</Copy> : null}
+    </View> : null}
+    {esPuntosAliado ? <View style={detailStyles.conditions}>
+      <Heading>Puntos y canje</Heading>
+      <Copy>Usarás {cost} puntos de {fuenteNombre}.</Copy>
+      <Copy>El cupón se canjea en {emisorNombre}.</Copy>
+      {reward.frecuencia_texto ? <Copy>{reward.frecuencia_texto}.</Copy> : null}
+    </View> : null}
+    {!obtained && !esVisita && cost > 0 && <View style={detailStyles.progress}>
       <View style={detailStyles.progressRow}>
-        <Copy>Tu progreso</Copy>
+        <Copy>{esPuntosAliado ? `Tus puntos en ${fuenteNombre}` : 'Tu progreso'}</Copy>
         <Text style={detailStyles.progressTotal}>
           <Text style={detailStyles.progressPoints}>{puntos}</Text> / {cost} pts
         </Text>
@@ -400,9 +495,8 @@ function RewardDetail({ reward, puntos, panel }: {
       </View>
       {disponible && <Text style={detailStyles.progressStatus}>Tienes los puntos necesarios</Text>}
     </View>}
-    {(!!reward.descripcion || reward.es_alianza || !!reward.terminos_condiciones) && <View style={detailStyles.conditions}>
+    {(!!reward.descripcion || !!reward.terminos_condiciones) && <View style={detailStyles.conditions}>
       {!!reward.descripcion && <Copy>{reward.descripcion}</Copy>}
-      {reward.es_alianza && <Copy>Beneficio de alianza</Copy>}
       {!!reward.terminos_condiciones && <View style={detailStyles.conditions}>
         <Heading>Condiciones</Heading>
         <Copy>{reward.terminos_condiciones}</Copy>

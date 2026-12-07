@@ -436,6 +436,11 @@ ACCIONES_ALIANZA = (
     ('rechazo', 'Solicitud rechazada'),
     ('finalizacion', 'Alianza finalizada'),
     ('recompensa', 'Beneficio de alianza creado'),
+    ('beneficio_editado', 'Beneficio de alianza editado'),
+    ('beneficio_desactivado', 'Beneficio de alianza desactivado'),
+    ('beneficio_aprobado', 'Beneficio de alianza aprobado'),
+    ('beneficio_rechazado', 'Beneficio de alianza rechazado'),
+    ('beneficio_revocado', 'Beneficio de alianza revocado'),
 )
 
 
@@ -466,6 +471,32 @@ TIPOS_RECOMPENSAS = (
     ('descuento_fijo', 'Monto fijo de descuento')
 )
 
+MODALIDADES_ALIANZA = (
+    ('legacy', 'Beneficio de alianza existente'),
+    ('visita', 'Beneficio por visita'),
+    ('puntos', 'Beneficio con puntos'),
+)
+
+FRECUENCIAS_OBTENCION = (
+    ('unica', 'Única'),
+    ('por_visita', 'Por visita'),
+    ('semanal', 'Semanal'),
+    ('mensual', 'Mensual'),
+)
+
+AMBITOS_CANJE = (
+    ('todas', 'Todas las sucursales'),
+    ('seleccionadas', 'Sucursales seleccionadas'),
+)
+
+ESTADOS_APROBACION_FUENTE = (
+    ('no_requerida', 'No requerida'),
+    ('pendiente', 'Pendiente'),
+    ('aprobada', 'Aprobada'),
+    ('rechazada', 'Rechazada'),
+    ('revocada', 'Revocada'),
+)
+
 class Recompensa(models.Model):
     titulo = models.CharField(max_length=150)
     descripcion = models.TextField()
@@ -486,6 +517,33 @@ class Recompensa(models.Model):
         Alianza, on_delete=models.PROTECT, null=True, blank=True,
         related_name='recompensas',
     )
+    modalidad_alianza = models.CharField(
+        max_length=20, choices=MODALIDADES_ALIANZA, null=True, blank=True,
+    )
+    negocio_fuente = models.ForeignKey(
+        Negocio, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='beneficios_alianza_como_fuente',
+    )
+    frecuencia_obtencion = models.CharField(
+        max_length=20, choices=FRECUENCIAS_OBTENCION, default='unica',
+    )
+    maximo_por_cliente = models.PositiveIntegerField(null=True, blank=True)
+    ambito_canje = models.CharField(
+        max_length=20, choices=AMBITOS_CANJE, default='todas',
+    )
+    sucursales_autorizadas = models.ManyToManyField(
+        Sucursal, blank=True, related_name='recompensas_autorizadas',
+    )
+    campana_inicio = models.DateTimeField(null=True, blank=True)
+    campana_fin = models.DateTimeField(null=True, blank=True)
+    aprobacion_fuente = models.CharField(
+        max_length=20, choices=ESTADOS_APROBACION_FUENTE, default='no_requerida',
+    )
+    aprobado_por = models.ForeignKey(
+        Usuario, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='beneficios_alianza_aprobados',
+    )
+    fecha_aprobacion = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -499,6 +557,26 @@ class Recompensa(models.Model):
                 name='recompensa_con_origen',
             ),
             models.CheckConstraint(
+                condition=(
+                    ~models.Q(modalidad_alianza__in=['visita', 'puntos'])
+                    | (
+                        models.Q(
+                            alianza__isnull=False,
+                            negocio__isnull=False,
+                            dinamica__isnull=True,
+                            es_meta=False,
+                            negocio_fuente__isnull=False,
+                        )
+                        & ~models.Q(negocio_fuente=models.F('negocio'))
+                        & (
+                            models.Q(modalidad_alianza='visita', costo_desbloqueo=0)
+                            | models.Q(modalidad_alianza='puntos', costo_desbloqueo__gt=0)
+                        )
+                    )
+                ),
+                name='recompensa_alianza_ab_valida',
+            ),
+            models.CheckConstraint(
                 condition=models.Q(fecha_expiracion__isnull=False) | models.Q(vigencia_dias__isnull=False),
                 name='recompensa_con_vigencia',
             ),
@@ -509,6 +587,13 @@ class Recompensa(models.Model):
             models.CheckConstraint(
                 condition=models.Q(es_meta=False) | models.Q(dinamica__isnull=False),
                 name='meta_requiere_dinamica',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['negocio_fuente', 'modalidad_alianza', 'status'],
+                name='recompensa_alianza_fuente_idx',
+                condition=models.Q(alianza__isnull=False),
             ),
         ]
 
@@ -613,6 +698,8 @@ ORIGENES_CUPON = (
     ('puntos', 'Adquirido con puntos'),
     ('meta', 'Recompensa de tarjeta'),
     ('admin', 'Emisión administrativa'),
+    ('alianza_visita', 'Beneficio por visita de alianza'),
+    ('alianza_puntos', 'Beneficio con puntos de alianza'),
 )
 
 
@@ -637,6 +724,15 @@ class CuponUsuario(models.Model):
         Usuario, on_delete=models.SET_NULL, null=True, blank=True, related_name='cupones_anulados',
     )
     motivo_anulacion = models.TextField(null=True, blank=True)
+    visita_origen = models.ForeignKey(
+        RegistroActividad, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='cupones_alianza',
+    )
+    negocio_puntos_origen = models.ForeignKey(
+        Negocio, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='cupones_como_origen_puntos',
+    )
+    canje_snapshot = models.JSONField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -644,6 +740,21 @@ class CuponUsuario(models.Model):
                 fields=['usuario', 'clave_idempotencia'],
                 condition=models.Q(clave_idempotencia__isnull=False),
                 name='idempotencia_adquisicion_por_usuario',
+            ),
+            models.UniqueConstraint(
+                fields=['recompensa', 'visita_origen'],
+                condition=models.Q(visita_origen__isnull=False),
+                name='cupon_unico_por_visita',
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=['usuario', 'recompensa', 'fecha_emision'],
+                name='cupon_usuario_rec_fecha_idx',
+            ),
+            models.Index(
+                fields=['recompensa', 'fecha_emision'],
+                name='cupon_rec_fecha_idx',
             ),
         ]
 

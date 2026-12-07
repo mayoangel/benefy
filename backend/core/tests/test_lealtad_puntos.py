@@ -1,8 +1,10 @@
 """Pruebas de lotes, FIFO, expiración y ajustes de puntos."""
 
 from datetime import timedelta
+from io import StringIO
 from uuid import uuid4
 
+from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -160,6 +162,46 @@ class AjustesPuntosAPITests(TestCase):
         conflicto = self.ajustar(99, clave=clave)
         self.assertEqual(conflicto.status_code, 409)
         self.assertEqual(conflicto.data['codigo'], 'conflicto_idempotencia')
+
+
+class ComandosPuntosTests(TestCase):
+    def setUp(self):
+        self.consumer = crear_usuario()
+        self.business = crear_negocio()
+
+    def test_expirar_y_verificar_puntos_siguen_funcionando(self):
+        ahora = timezone.now()
+        puntos.otorgar_puntos(
+            usuario=self.consumer,
+            negocio=self.business,
+            cantidad=5,
+            origen='ajuste',
+            referencia='vencido-command',
+            fecha_expiracion=ahora - timedelta(days=1),
+            ahora=ahora - timedelta(days=10),
+        )
+        puntos.otorgar_puntos(
+            usuario=self.consumer,
+            negocio=self.business,
+            cantidad=20,
+            origen='ajuste',
+            referencia='vigente-command',
+            ahora=ahora,
+        )
+
+        salida = StringIO()
+        call_command('expirar_puntos', stdout=salida)
+        self.assertIn('Puntos expirados: 5', salida.getvalue())
+        self.assertEqual(
+            models.SaldoPuntos.objects.get(
+                usuario=self.consumer, negocio=self.business,
+            ).saldo_actual,
+            20,
+        )
+
+        salida = StringIO()
+        call_command('verificar_puntos', stdout=salida)
+        self.assertIn('Todos los saldos son consistentes.', salida.getvalue())
 
 
 class PuntosNoRetroactivosTests(TestCase):

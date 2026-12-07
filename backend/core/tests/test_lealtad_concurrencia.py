@@ -206,3 +206,77 @@ class ConcurrenciaTests(TransactionTestCase):
         self.assertEqual(sum(resultados), 1)
         cupon.refresh_from_db()
         self.assertEqual(cupon.status, 'vencido')
+
+    def test_expiracion_y_consumo_concurrentes_no_interbloquean(self):
+        otro_negocio = crear_negocio('Concurrencia B')
+        ahora = timezone.now()
+        alta = ahora - timedelta(days=2)
+        vencido = ahora - timedelta(days=1)
+        puntos.otorgar_puntos(
+            usuario=self.consumer, negocio=self.business, cantidad=5,
+            origen='ajuste', referencia='vencido-a', ahora=alta,
+            fecha_expiracion=vencido,
+        )
+        puntos.otorgar_puntos(
+            usuario=self.consumer, negocio=otro_negocio, cantidad=7,
+            origen='ajuste', referencia='vencido-b', ahora=alta,
+            fecha_expiracion=vencido,
+        )
+        puntos.otorgar_puntos(
+            usuario=self.consumer, negocio=self.business, cantidad=100,
+            origen='ajuste', referencia='vigente-a', ahora=alta,
+        )
+
+        barrera = threading.Barrier(2)
+        resultados = []
+        errores = []
+
+        def worker(func):
+            connections.close_all()
+            try:
+                barrera.wait(timeout=15)
+                resultados.append(func())
+            except Exception as exc:  # noqa: BLE001 - se reporta en la aserción
+                errores.append(exc)
+            finally:
+                connections.close_all()
+
+        hilos = [
+            threading.Thread(
+                target=worker,
+                args=(lambda: puntos.expirar_puntos(ahora=ahora),),
+            ),
+            threading.Thread(
+                target=worker,
+                args=(lambda: puntos.consumir_puntos(
+                    usuario=self.consumer,
+                    negocio=self.business,
+                    cantidad=10,
+                    referencia='consumo-concurrente',
+                    ahora=ahora,
+                ),),
+            ),
+        ]
+        for hilo in hilos:
+            hilo.start()
+        for hilo in hilos:
+            hilo.join(timeout=30)
+        self.assertEqual(errores, [])
+        self.assertEqual(len(resultados), 2)
+
+        saldo_a = models.SaldoPuntos.objects.get(
+            usuario=self.consumer, negocio=self.business,
+        )
+        saldo_b = models.SaldoPuntos.objects.get(
+            usuario=self.consumer, negocio=otro_negocio,
+        )
+        self.assertEqual(saldo_a.saldo_actual, 90)
+        self.assertEqual(saldo_b.saldo_actual, 0)
+        for saldo in (saldo_a, saldo_b):
+            disponible = sum(
+                models.LotePuntos.objects.filter(
+                    usuario=self.consumer,
+                    negocio=saldo.negocio,
+                ).values_list('cantidad_disponible', flat=True)
+            )
+            self.assertEqual(saldo.saldo_actual, disponible)

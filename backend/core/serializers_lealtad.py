@@ -1,5 +1,6 @@
 """Serializers de los endpoints transaccionales de lealtad."""
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from core import models
@@ -138,11 +139,53 @@ class CicloTarjetaSerializer(NegocioResumenMixin, serializers.ModelSerializer):
         ]
 
 
-class CuponLealtadSerializer(NegocioResumenMixin, serializers.ModelSerializer):
+class CuponAlianzaMixin:
+    """Campos aditivos para cupones emitidos por alianzas A/B."""
+
+    def get_es_alianza(self, obj):
+        return (
+            obj.origen in ('alianza_visita', 'alianza_puntos')
+            or getattr(obj.recompensa, 'modalidad_alianza', None) in ('visita', 'puntos')
+        )
+
+    def get_es_alianza_visita(self, obj):
+        return obj.origen == 'alianza_visita'
+
+    def get_negocio_puntos_origen(self, obj):
+        negocio = obj.negocio_puntos_origen
+        if negocio is None:
+            return None
+        return {'id': negocio.pk, 'nombre': negocio.nombre}
+
+    def get_negocio_aliado_origen(self, obj):
+        recompensa = obj.recompensa
+        negocio = None
+        if (
+            getattr(recompensa, 'modalidad_alianza', None) in ('visita', 'puntos')
+            and recompensa.negocio_fuente_id
+        ):
+            negocio = recompensa.negocio_fuente
+        elif obj.visita_origen_id:
+            negocio = obj.visita_origen.negocio
+        elif obj.negocio_puntos_origen_id:
+            negocio = obj.negocio_puntos_origen
+        if negocio is None:
+            return None
+        return {'id': negocio.pk, 'nombre': negocio.nombre}
+
+
+class CuponLealtadSerializer(CuponAlianzaMixin, NegocioResumenMixin, serializers.ModelSerializer):
     negocio_nombre = serializers.SerializerMethodField()
     negocio_slug = serializers.SerializerMethodField()
     negocio_logo_url = serializers.SerializerMethodField()
     negocio_banner_url = serializers.URLField(source='negocio.banner_url', read_only=True, allow_null=True)
+    es_alianza = serializers.SerializerMethodField()
+    es_alianza_visita = serializers.SerializerMethodField()
+    negocio_puntos_origen = serializers.SerializerMethodField()
+    negocio_aliado_origen = serializers.SerializerMethodField()
+    visita_origen = serializers.IntegerField(
+        source='visita_origen_id', read_only=True, allow_null=True,
+    )
 
     class Meta:
         model = models.CuponUsuario
@@ -151,7 +194,9 @@ class CuponLealtadSerializer(NegocioResumenMixin, serializers.ModelSerializer):
             'negocio_logo_url', 'negocio_banner_url', 'origen', 'status', 'titulo_beneficio',
             'descripcion_beneficio', 'tipo_beneficio', 'descuento_beneficio',
             'condiciones_beneficio', 'costo_pagado', 'fecha_emision',
-            'fecha_expiracion',
+            'fecha_expiracion', 'es_alianza', 'es_alianza_visita',
+            'negocio_puntos_origen', 'negocio_aliado_origen', 'visita_origen',
+            'canje_snapshot',
         ]
 
 
@@ -205,3 +250,70 @@ class CatalogoRecompensaSerializer(serializers.ModelSerializer):
 
     def get_es_alianza(self, obj):
         return obj.alianza_id is not None
+
+
+class RecompensaAliadaSerializer(serializers.ModelSerializer):
+    """Beneficio de alianza A/B ofrecido por un aliado, con contrato comercial."""
+
+    modalidad = serializers.CharField(source='modalidad_alianza', read_only=True)
+    emisor = serializers.SerializerMethodField()
+    negocio_canje = serializers.SerializerMethodField()
+    negocio_puntos = serializers.SerializerMethodField()
+    frecuencia = serializers.CharField(source='frecuencia_obtencion', read_only=True)
+    frecuencia_texto = serializers.SerializerMethodField()
+    sucursales_autorizadas = serializers.SerializerMethodField()
+    estado_disponibilidad = serializers.SerializerMethodField()
+
+    class Meta:
+        model = models.Recompensa
+        fields = [
+            'id', 'titulo', 'descripcion', 'tipo', 'descuento', 'modalidad',
+            'emisor', 'negocio_canje', 'negocio_puntos', 'frecuencia',
+            'frecuencia_texto', 'maximo_por_cliente', 'vigencia_dias',
+            'fecha_expiracion', 'campana_inicio', 'campana_fin',
+            'ambito_canje', 'sucursales_autorizadas', 'terminos_condiciones',
+            'cantidad_disponible', 'costo_desbloqueo', 'estado_disponibilidad',
+        ]
+
+    def get_emisor(self, obj):
+        return {
+            'id': obj.negocio_id,
+            'nombre': obj.negocio.nombre,
+            'logo_url': obj.negocio.logo_url,
+        }
+
+    def get_negocio_canje(self, obj):
+        return {'id': obj.negocio_id, 'nombre': obj.negocio.nombre}
+
+    def get_negocio_puntos(self, obj):
+        if obj.modalidad_alianza != 'puntos' or obj.negocio_fuente_id is None:
+            return None
+        return {
+            'id': obj.negocio_fuente_id,
+            'nombre': obj.negocio_fuente.nombre,
+        }
+
+    def get_frecuencia_texto(self, obj):
+        return {
+            'unica': 'Una vez por cliente',
+            'por_visita': 'Una vez por visita',
+            'semanal': 'Una vez por semana',
+            'mensual': 'Una vez por mes',
+        }.get(obj.frecuencia_obtencion, '')
+
+    def get_sucursales_autorizadas(self, obj):
+        if obj.ambito_canje == 'todas':
+            sucursales = obj.negocio.sucursal_set.filter(status=True)
+        else:
+            sucursales = obj.sucursales_autorizadas.filter(status=True)
+        return [
+            {'id': sucursal.pk, 'nombre': sucursal.nombre}
+            for sucursal in sucursales.order_by('nombre', 'pk')
+        ]
+
+    def get_estado_disponibilidad(self, obj):
+        if obj.fecha_expiracion is not None and obj.fecha_expiracion <= timezone.now():
+            return 'vencido'
+        if obj.cantidad_disponible is not None and obj.cantidad_disponible <= 0:
+            return 'agotado'
+        return 'disponible'

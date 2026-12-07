@@ -61,6 +61,20 @@ class RecompensaVencida(ErrorLealtad):
     http_status = 409
 
 
+class BeneficioNoAdquirible(ErrorLealtad):
+    """El beneficio de alianza se obtiene por visita o puntos, no en el catálogo."""
+
+    codigo = "beneficio_no_adquirible"
+    http_status = 409
+
+
+class LimiteObtencionAlcanzado(ErrorLealtad):
+    """El cliente agotó la frecuencia o el máximo de obtenciones del beneficio."""
+
+    codigo = "limite_obtencion_alcanzado"
+    http_status = 409
+
+
 class CuponNoEncontrado(ErrorLealtad):
     """El cupón no existe."""
 
@@ -101,6 +115,27 @@ class SucursalInactiva(ErrorLealtad):
 
     codigo = "sucursal_inactiva"
     http_status = 403
+
+
+class SucursalRequerida(ErrorLealtad):
+    """El cupón exige elegir una sucursal autorizada concreta."""
+
+    codigo = "sucursal_requerida"
+    http_status = 400
+
+
+class SucursalNoAutorizada(ErrorLealtad):
+    """La sucursal indicada no forma parte del alcance congelado del cupón."""
+
+    codigo = "sucursal_no_autorizada"
+    http_status = 403
+
+
+class SucursalesNoDisponibles(ErrorLealtad):
+    """Ninguna sucursal autorizada del cupón está disponible para canje."""
+
+    codigo = "sucursales_no_disponibles"
+    http_status = 409
 
 
 class AlianzaVencida(ErrorLealtad):

@@ -241,6 +241,11 @@ function WalletTicket({ coupon, onDetail }: { coupon: Cupon; onDetail: () => voi
   const status = statusLabel(coupon);
   const available = status === 'Disponible';
   const paths = useCouponPaths();
+  const origen = coupon.es_alianza_visita
+    ? `Por tu visita en ${coupon.negocio_aliado_origen?.nombre || 'un negocio aliado'}`
+    : coupon.negocio_puntos_origen
+      ? `Con puntos de ${coupon.negocio_puntos_origen.nombre}`
+      : null;
   return <View style={walletStyles.ticket}>
     <Pressable accessibilityRole="button" accessibilityLabel={`Ver detalle de ${coupon.titulo_beneficio}`} onPress={onDetail}
       style={({ pressed }) => [walletStyles.ticketHead, pressed && styles.dim]}>
@@ -250,8 +255,10 @@ function WalletTicket({ coupon, onDetail }: { coupon: Cupon; onDetail: () => voi
           <Text style={walletStyles.link}>{businessName(coupon)}</Text>
           <Text style={[walletStyles.badge, available && walletStyles.badgeActive]}>{status}</Text>
         </View>
+        {coupon.es_alianza ? <Text style={walletStyles.link}>Cupón de alianza</Text> : null}
         <Heading>{coupon.titulo_beneficio}</Heading>
         <Copy>{coupon.descripcion_beneficio}</Copy>
+        {origen ? <Copy>{origen}</Copy> : null}
         <Copy>{status === 'Vencido' ? 'Venció el' : 'Vigente hasta'} {formatDate(coupon.fecha_expiracion)}</Copy>
       </View>
     </Pressable>
@@ -310,6 +317,14 @@ function CouponDetails({ coupon }: { coupon: Cupon }) {
       </Text>
       {disponible && <Copy>Vigente hasta {formatDate(coupon.fecha_expiracion)}</Copy>}
     </View>
+    {coupon.es_alianza ? <Copy>
+      Se canjea en {businessName(coupon)}.
+      {coupon.es_alianza_visita
+        ? ` Lo obtuviste por tu visita en ${coupon.negocio_aliado_origen?.nombre || 'un negocio aliado'}.`
+        : coupon.negocio_puntos_origen
+          ? ` Los puntos se descontaron de ${coupon.negocio_puntos_origen.nombre}.`
+          : ''}
+    </Copy> : null}
     {!!coupon.descripcion_beneficio && <Copy>{coupon.descripcion_beneficio}</Copy>}
     {(!!coupon.condiciones_beneficio || disponible) && <View style={walletStyles.couponDetailConditions}>
       <Heading>Condiciones</Heading>
@@ -338,7 +353,8 @@ export function RedeemScreen() {
   const [sucursalId, setSucursalId] = useState<number>();
   const [resultado, setResultado] = useState<Awaited<ReturnType<typeof canjear.mutateAsync>>>();
   const [error, setError] = useState('');
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(() => Date.now());
+  const [desfaseServidor, setDesfaseServidor] = useState(0);
   const [showUsedPanel, setShowUsedPanel] = useState(false);
   const closeUsedPanel = useCallback(() => setShowUsedPanel(false), []);
   const status = coupon ? statusLabel(coupon) : undefined;
@@ -347,19 +363,25 @@ export function RedeemScreen() {
     if (!resultado) return;
     const deadline = Date.parse(resultado.canje.expira_en);
     const timer = setInterval(() => {
-      const current = Date.now();
+      const current = Date.now() + desfaseServidor;
       setNow(current);
       if (current >= deadline) clearInterval(timer);
     }, 500);
     return () => clearInterval(timer);
-  }, [resultado]);
+  }, [resultado, desfaseServidor]);
 
   if (cupones.isLoading) return <Screen title="Canjear cupón"><Skeleton /></Screen>;
   if (cupones.isError || !coupon) return <Screen title="Canjear cupón">
     <Notice title="Este cupón ya no está disponible" retry={() => void cupones.refetch()} />
   </Screen>;
 
-  const sucursales = catalogo.data?.sucursales ?? [];
+  const snapshotSeleccionado = coupon.canje_snapshot?.ambito === 'seleccionadas';
+  const autorizadas = coupon.canje_snapshot?.sucursales ?? [];
+  const requiereCatalogo = !snapshotSeleccionado;
+  const sucursales = snapshotSeleccionado
+    ? autorizadas.map(s => ({ id: s.id, nombre: s.nombre, direccion: '', ciudad: '' }))
+    : catalogo.data?.sucursales ?? [];
+  const sinSucursalesAutorizadas = snapshotSeleccionado && sucursales.length === 0;
   const seleccionValida = sucursalId !== undefined && sucursales.some(s => s.id === sucursalId) ? sucursalId : undefined;
   const sucursalEfectiva = seleccionValida ?? resolverSucursalInicial(sucursales);
   const sucursalNombre = sucursales.find(s => s.id === sucursalEfectiva)?.nombre;
@@ -368,18 +390,31 @@ export function RedeemScreen() {
   const generar = () => {
     setError('');
     canjear.mutate({ uuid: coupon.uuid, sucursal: sucursalEfectiva }, {
-      onSuccess: data => { setNow(Date.now()); setResultado(data); },
+      onSuccess: data => {
+        const servidor = Date.parse(data.canje.servidor_ahora);
+        const desfase = Number.isFinite(servidor) ? servidor - Date.now() : 0;
+        setDesfaseServidor(desfase);
+        setNow(Number.isFinite(servidor) ? servidor : Date.now());
+        setResultado(data);
+      },
       onError: err => {
         if (err instanceof ApiError && (
           err.codigo === 'sucursal_invalida'
           || err.codigo === 'sucursal_no_encontrada'
           || err.codigo === 'sucursal_inactiva'
+          || err.codigo === 'sucursal_no_autorizada'
+          || err.codigo === 'sucursal_requerida'
+          || err.codigo === 'sucursales_no_disponibles'
         )) {
-          setError(err.codigo === 'sucursal_inactiva'
-            ? 'La sucursal seleccionada está inactiva. Elige otra sucursal.'
-            : 'La sucursal seleccionada ya no está disponible. Actualizamos la lista; elige de nuevo.');
+          const mensajes: Record<string, string> = {
+            sucursal_inactiva: 'La sucursal seleccionada está inactiva. Elige otra sucursal.',
+            sucursal_no_autorizada: 'Esa sucursal no está autorizada para este beneficio. Elige una de las permitidas.',
+            sucursal_requerida: 'Elige la sucursal donde presentarás el cupón.',
+            sucursales_no_disponibles: 'Este beneficio ya no tiene sucursales autorizadas disponibles. Contacta al comercio.',
+          };
+          setError(mensajes[err.codigo] || 'La sucursal seleccionada ya no está disponible. Actualizamos la lista; elige de nuevo.');
           setSucursalId(undefined);
-          void catalogo.refetch();
+          if (requiereCatalogo) void catalogo.refetch();
           return;
         }
         setError(err instanceof Error ? err.message : 'No se pudo iniciar el canje.');
@@ -418,6 +453,7 @@ export function RedeemScreen() {
               <View style={[walletStyles.qrFill, { width: `${progress}%` }]} />
             </View>
           </View>
+          <CouponBanner url={coupon.negocio_banner_url} />
           <Button label="Marcar como canjeado" icon="check" kind="quiet" onPress={() => setShowUsedPanel(true)} />
           {seconds === 0 && <Button label="Volver a mi cartera" onPress={() => router.navigate('/wallet')} />}
         </Screen>
@@ -436,6 +472,7 @@ export function RedeemScreen() {
   }
 
   return <Screen title="Canjear cupón" subtitle={businessName(coupon)}>
+    <CouponBanner url={coupon.negocio_banner_url} />
     <DetailTicket title={coupon.titulo_beneficio} subtitle={status || 'Cupón'} status={status || 'No disponible'}
       available={status === 'Disponible'}>
       <Copy>{coupon.descripcion_beneficio}</Copy>
@@ -443,14 +480,18 @@ export function RedeemScreen() {
     </DetailTicket>
     {status === 'Disponible' ? <Card>
       <Heading>Validación en caja</Heading>
-      <Copy>Al generar el código, el cupón quedará reservado y el personal del comercio podrá verificarlo. Solo se muestra una vez.</Copy>
+      <Copy>Al generar el código, el cupón se consumirá y no podrá reutilizarse. Es irreversible. Muéstralo solo cuando vayas a canjearlo.</Copy>
       {coupon.negocio != null && <>
-        {catalogo.isLoading && <Copy>Cargando sucursales…</Copy>}
-        {catalogo.isError && <>
+        {sinSucursalesAutorizadas && <Text accessibilityRole="alert" style={{ color: colors.dangerText }}>
+          Este beneficio ya no tiene sucursales autorizadas disponibles. Contacta al comercio.
+        </Text>}
+        {requiereCatalogo && catalogo.isLoading && <Copy>Cargando sucursales…</Copy>}
+        {requiereCatalogo && catalogo.isError && <>
           <Text accessibilityRole="alert" style={{ color: colors.dangerText }}>No se pudieron cargar las sucursales</Text>
           <Button label="Reintentar" kind="quiet" onPress={() => { void catalogo.refetch(); }} />
         </>}
-        {!catalogo.isLoading && !catalogo.isError && sucursales.length > 1 && <>
+        {!sinSucursalesAutorizadas && (!requiereCatalogo || (!catalogo.isLoading && !catalogo.isError))
+          && sucursales.length > 1 && <>
           <Heading>Sucursal para el canje</Heading>
           <Copy>Elige dónde presentarás el código.</Copy>
           <View style={styles.row}>
@@ -464,14 +505,16 @@ export function RedeemScreen() {
             })}
           </View>
         </>}
-        {!catalogo.isLoading && !catalogo.isError && sucursales.length === 1
-          && <Copy>Canjearás en {sucursales[0].nombre}.</Copy>}
-        {!catalogo.isLoading && !catalogo.isError && sucursales.length === 0
+        {!sinSucursalesAutorizadas && (!requiereCatalogo || (!catalogo.isLoading && !catalogo.isError))
+          && sucursales.length === 1 && <Copy>Canjearás en {sucursales[0].nombre}.</Copy>}
+        {!sinSucursalesAutorizadas && requiereCatalogo && !catalogo.isLoading && !catalogo.isError
+          && sucursales.length === 0
           && <Copy>Este negocio no tiene sucursales activas. El canje se registrará sin sucursal.</Copy>}
       </>}
       {error !== '' && <Text accessibilityRole="alert" style={{ color: colors.dangerText }}>{error}</Text>}
       <Button label={canjear.isPending ? 'Generando…' : 'Generar código de canje'} icon="qr-code"
-        disabled={canjear.isPending || (coupon.negocio != null && (catalogo.isLoading || catalogo.isError))
+        disabled={canjear.isPending || sinSucursalesAutorizadas
+          || (requiereCatalogo && (catalogo.isLoading || catalogo.isError))
           || faltaSeleccion} onPress={generar} />
     </Card> : <Notice title={status === 'Canjeado' ? 'Este cupón ya fue utilizado' : 'Este cupón no está disponible'} />}
     <Button label="Ver en mi cartera" kind="quiet" onPress={() => router.navigate('/wallet')} />
@@ -657,6 +700,7 @@ const useStampStyles = createThemedStyles(colors => StyleSheet.create({
 export function NotificationsScreen() {
   const styles = useUiStyles();
   const walletStyles = useWalletStyles();
+  const { colors } = useBenefyTheme();
   const notificaciones = useNotificacionesQuery();
   const marcar = useMarcarNotificacionMutation();
   const marcarTodas = useMarcarTodasNotificacionesMutation();
@@ -672,7 +716,7 @@ export function NotificationsScreen() {
 
   return <Screen title="Notificaciones" subtitle="Avisos de Benefy" scroll={{
     refreshControl: <RefreshControl refreshing={notificaciones.isFetching}
-      onRefresh={() => void notificaciones.refetch()} tintColor="#006C4B" colors={['#006C4B']} />,
+      onRefresh={() => void notificaciones.refetch()} tintColor={colors.green} colors={[colors.green]} />,
   }}>
     <View style={walletStyles.spread}>
       <Copy>{unread.length ? `${unread.length} sin leer` : 'Todo al día'}</Copy>
@@ -683,12 +727,13 @@ export function NotificationsScreen() {
     {group.length === 0 && <Notice title={filter === 'No leídas' ? 'No tienes avisos sin leer' : 'No tienes notificaciones'} />}
     {group.map(item => <Card key={item.id}>
       <View style={styles.row}>
-        <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: item.leida ? '#F0F3F5' : '#64F9BC',
+        <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: item.leida ? colors.subtle : colors.mint,
           alignItems: 'center', justifyContent: 'center' }}>
-          <MaterialIcons name={item.tipo === 'cupon' ? 'redeem' : 'notifications-none'} size={20} color="#002647" />
+          <MaterialIcons name={item.tipo === 'cupon' ? 'redeem' : 'notifications-none'} size={20}
+            color={item.leida ? colors.muted : colors.onMint} />
         </View>
         <View style={styles.flex}>
-          <Text style={{ color: '#006C4B', fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>{item.tipo}</Text>
+          <Text style={{ color: colors.green, fontSize: 11, fontWeight: '800', textTransform: 'uppercase' }}>{item.tipo}</Text>
           <Heading>{item.titulo}</Heading>
           <Copy>{item.cuerpo}</Copy>
           <Copy>{formatDate(item.fecha_envio)}</Copy>
@@ -716,16 +761,16 @@ const useWalletStyles = createThemedStyles(colors => StyleSheet.create({
   shortcut: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   eyebrow: { color: colors.green, fontWeight: '800', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 },
   carousel: { gap: 12 },
-  wallet: { width: 266, borderRadius: 20, backgroundColor: colors.brand, padding: 16, gap: 11 },
+  wallet: { width: 272, borderRadius: 22, backgroundColor: colors.brand, padding: 18, gap: 12 },
   walletName: { color: colors.onBrand, fontWeight: '800', fontSize: 16 },
   walletCaption: { color: colors.mint, fontWeight: '600', fontSize: 12 },
-  walletPoints: { color: colors.onBrand, fontWeight: '800', fontSize: 32, fontVariant: ['tabular-nums'] },
+  walletPoints: { color: colors.onBrand, fontWeight: '800', fontSize: 34, fontVariant: ['tabular-nums'] },
   progress: { gap: 5 },
-  track: { backgroundColor: '#31516D', height: 5, borderRadius: 4, overflow: 'hidden' },
-  fill: { backgroundColor: colors.mint, height: '100%', borderRadius: 4 },
+  track: { backgroundColor: 'rgba(255,255,255,0.18)', height: 6, borderRadius: 3, overflow: 'hidden' },
+  fill: { backgroundColor: colors.mint, height: '100%', borderRadius: 3 },
   catalogText: { color: colors.onMint },
   catalog: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, minHeight: 44,
-    backgroundColor: colors.mint, borderRadius: 12, marginTop: 'auto' },
+    backgroundColor: colors.mint, borderRadius: 14, marginTop: 'auto' },
   link: { color: colors.navy, fontSize: 13, fontWeight: '800' },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.subtle,
     borderColor: colors.line, borderWidth: 1, borderRadius: 16, padding: 12 },

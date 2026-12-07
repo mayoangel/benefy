@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -92,12 +91,10 @@ export default function RegisterScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
+      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <ScrollView
           contentContainerStyle={[styles.container, wide && responsiveStyles.authForm, wide && responsiveStyles.centeredAuthForm]}
+          keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -222,58 +219,57 @@ export default function RegisterScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  container: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 22, paddingVertical: 24 },
-  brandHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
+  container: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 28 },
+  brandHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 24, gap: 10 },
   logoImage: {
-    width: 50,
-    height: 38,
-    borderRadius: 10, // Opcional, por si tu imagen tiene fondo cuadrado
+    width: 58,
+    height: 40,
+    borderRadius: 10,
     resizeMode: 'contain',
   },
-  logoMarkText: { color: colors.surface, fontSize: 19, fontWeight: '800' },
-  logoText: { marginLeft: 9, color: colors.greenDark, fontSize: 21, fontWeight: '800' },
-  title: { color: colors.ink, fontSize: 26, fontWeight: '800', letterSpacing: -0.6 },
-  subtitle: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 5, marginBottom: 18 },
+  logoText: { color: colors.brandDark, fontSize: 22, fontWeight: '800', letterSpacing: -0.4 },
+  title: { color: colors.ink, fontSize: 28, fontWeight: '800', letterSpacing: -0.6, lineHeight: 34 },
+  subtitle: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 6, marginBottom: 20 },
   errorBox: {
     backgroundColor: colors.dangerBg,
-    borderRadius: 12,
+    borderRadius: 14,
     padding: 12,
-    marginBottom: 14,
+    marginBottom: 16,
     borderWidth: 1,
     borderColor: '#FAD1D2',
   },
-  errorText: { color: colors.danger, fontSize: 12, fontWeight: '600' },
+  errorText: { color: colors.danger, fontSize: 13, fontWeight: '600' },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: 20,
-    padding: 18,
+    borderRadius: 22,
+    padding: 20,
     borderWidth: 1,
-    borderColor: '#F0EFF4',
+    borderColor: colors.line,
   },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   halfInput: { flex: 1 },
-  label: { color: colors.ink, fontSize: 12, fontWeight: '700', marginBottom: 5 },
+  label: { color: colors.ink, fontSize: 12, fontWeight: '700', marginBottom: 6, letterSpacing: 0.1 },
   input: {
     backgroundColor: colors.background,
-    borderRadius: 13,
-    paddingHorizontal: 13,
-    paddingVertical: 12,
-    fontSize: 14,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    fontSize: 15,
     color: colors.ink,
     borderWidth: 1,
     borderColor: colors.line,
-    marginBottom: 13,
+    marginBottom: 14,
   },
   primaryButton: {
-    backgroundColor: colors.green,
-    borderRadius: 14,
-    paddingVertical: 15,
+    backgroundColor: colors.brand,
+    borderRadius: 16,
+    paddingVertical: 16,
     alignItems: 'center',
-    marginTop: 6,
+    marginTop: 8,
   },
   buttonDisabled: { opacity: 0.72 },
   primaryButtonText: { color: colors.surface, fontSize: 15, fontWeight: '800' },
-  footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 20 },
-  footerText: { color: colors.muted, fontSize: 13 },
-  footerLink: { color: colors.greenDark, fontSize: 13, fontWeight: '800' },
+  footerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
+  footerText: { color: colors.muted, fontSize: 14 },
+  footerLink: { color: colors.brandDark, fontSize: 14, fontWeight: '800' },
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../auth/AuthProvider.tsx';
@@ -11,22 +11,23 @@ import type {
   EstadoAlianza,
   NegocioAliado,
 } from '../../lib/types.ts';
-import AllianceDetail from '../components/AllianceDetail.tsx';
 import AllianceWizard from '../components/AllianceWizard.tsx';
-import { PortalPageHeader } from '../components/PortalUI';
+import { PortalMetric, PortalPageHeader } from '../components/PortalUI';
 import { PortalEmpty, PortalError, PortalLoading } from '../components/PortalState.tsx';
 import { useDebouncedValue } from '../hooks/useDebouncedValue.ts';
 import { usePlan } from '../hooks/usePlan.ts';
 import { useRequestGuard } from '../hooks/useRequestGuard.ts';
 
-type Tab = 'descubrir' | 'recibidas' | 'enviadas' | 'activas' | 'historial';
+const AllianceDetail = lazy(() => import('../components/AllianceDetail.tsx'));
+
+type Tab = 'activas' | 'recibidas' | 'enviadas' | 'historial' | 'descubrir';
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'descubrir', label: 'Descubrir' },
+  { id: 'activas', label: 'Activas' },
   { id: 'recibidas', label: 'Recibidas' },
   { id: 'enviadas', label: 'Enviadas' },
-  { id: 'activas', label: 'Activas' },
   { id: 'historial', label: 'Historial' },
+  { id: 'descubrir', label: 'Descubrir' },
 ];
 
 const ESTADOS: Record<EstadoAlianza, { texto: string; clase: string }> = {
@@ -112,7 +113,7 @@ export default function AlliancesPage() {
   const tabParam = searchParams.get('tab');
   const tab: Tab = TABS.some((item) => item.id === tabParam)
     ? tabParam as Tab
-    : 'descubrir';
+    : 'activas';
   const [alianzas, setAlianzas] = useState<AlianzaResumen[]>([]);
   const [descubiertos, setDescubiertos] = useState<NegocioAliado[]>([]);
   const [buscar, setBuscar] = useState('');
@@ -123,7 +124,8 @@ export default function AlliancesPage() {
   const [descubrirError, setDescubrirError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [merchant, setMerchant] = useState<NegocioAliado | null>(null);
-  const [detailId, setDetailId] = useState<number | null>(null);
+  const detailParam = Number(searchParams.get('alianza'));
+  const detailId = Number.isInteger(detailParam) && detailParam > 0 ? detailParam : null;
   const listGuard = useRequestGuard(id);
   const discoverGuard = useRequestGuard(id);
 
@@ -179,6 +181,17 @@ export default function AlliancesPage() {
     () => alianzas.filter((item) => item.status === 'activa'),
     [alianzas],
   );
+  const activasVigentes = useMemo(
+    () => alianzas.filter((item) => item.status === 'activa' && item.vigente),
+    [alianzas],
+  );
+  const proximasAVencer = useMemo(
+    () => activasVigentes.filter((item) => {
+      const dias = Math.ceil((new Date(item.fecha_fin).getTime() - Date.now()) / 86400000);
+      return dias >= 0 && dias <= 30;
+    }),
+    [activasVigentes],
+  );
   const historial = useMemo(
     () => alianzas.filter((item) => item.status === 'rechazada' || item.status === 'finalizada'),
     [alianzas],
@@ -186,7 +199,7 @@ export default function AlliancesPage() {
   const listado = tab === 'recibidas' ? recibidas
     : tab === 'enviadas' ? enviadas
       : tab === 'activas' ? activas
-        : historial;
+        : tab === 'historial' ? historial : [];
   const puedeProponer = plan?.caracteristicas.alianzas_proponer === true;
   const limites = plan?.limites;
   const totalActivas = limites?.alianzas_activas;
@@ -197,9 +210,34 @@ export default function AlliancesPage() {
 
   function cambiarTab(next: Tab) {
     const params = new URLSearchParams(searchParams);
-    if (next === 'descubrir') params.delete('tab');
-    else params.set('tab', next);
+    params.set('tab', next);
+    params.delete('alianza');
     setSearchParams(params);
+  }
+
+  function abrirDetalle(allianceId: number) {
+    const params = new URLSearchParams(searchParams);
+    params.set('alianza', String(allianceId));
+    setSearchParams(params);
+  }
+
+  function cerrarDetalle() {
+    const params = new URLSearchParams(searchParams);
+    params.delete('alianza');
+    setSearchParams(params);
+  }
+
+  function moverFocoTab(event: KeyboardEvent, indice: number) {
+    const teclas = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+    if (!teclas.includes(event.key)) return;
+    event.preventDefault();
+    let destino = indice;
+    if (event.key === 'ArrowRight') destino = (indice + 1) % TABS.length;
+    if (event.key === 'ArrowLeft') destino = (indice - 1 + TABS.length) % TABS.length;
+    if (event.key === 'Home') destino = 0;
+    if (event.key === 'End') destino = TABS.length - 1;
+    cambiarTab(TABS[destino].id);
+    document.getElementById(`alliance-tab-${TABS[destino].id}`)?.focus();
   }
 
   function alCrear(alianza: AlianzaDetalle) {
@@ -252,9 +290,37 @@ export default function AlliancesPage() {
       {ok ? <p className="portal-note" role="status">{ok}</p> : null}
       {error ? <PortalError message={error} onRetry={() => void cargar()} /> : null}
 
+      <div className="portal-alliance-kpis">
+        <PortalMetric
+          icon="alianzas"
+          label="Alianzas activas"
+          value={activasVigentes.length}
+          detail="Vigentes hoy"
+          featured
+        />
+        <PortalMetric
+          icon="clientes"
+          label="Solicitudes por responder"
+          value={recibidas.length}
+          detail={recibidas.length === 0 ? 'Nada pendiente' : 'Revisa las propuestas recibidas'}
+        />
+        <PortalMetric
+          icon="actividad"
+          label="Propuestas enviadas"
+          value={enviadas.length}
+          detail={enviadas.length === 0 ? 'Sin respuestas pendientes' : 'Esperando respuesta del aliado'}
+        />
+        <PortalMetric
+          icon="calendario"
+          label="Próximas a vencer"
+          value={proximasAVencer.length}
+          detail="En los próximos 30 días"
+        />
+      </div>
+
       <div className="portal-panel portal-alliance-tabs-panel">
         <div className="portal-tabs" role="tablist" aria-label="Secciones de alianzas">
-          {TABS.map((item) => {
+          {TABS.map((item, indice) => {
             const conteo = item.id === 'recibidas' ? recibidas.length
               : item.id === 'enviadas' ? enviadas.length
                 : item.id === 'activas' ? activas.length
@@ -267,8 +333,10 @@ export default function AlliancesPage() {
                 id={`alliance-tab-${item.id}`}
                 aria-selected={tab === item.id}
                 aria-controls="alliance-panel"
+                tabIndex={tab === item.id ? 0 : -1}
                 className={tab === item.id ? 'is-active' : ''}
                 onClick={() => cambiarTab(item.id)}
+                onKeyDown={(event) => moverFocoTab(event, indice)}
               >
                 {item.label}
                 {conteo ? <span>{conteo}</span> : null}
@@ -294,7 +362,10 @@ export default function AlliancesPage() {
               {descubrirLoading && descubiertos.length === 0 ? <PortalLoading label="Buscando comercios..." /> : null}
               {descubrirError ? <PortalError message={descubrirError} onRetry={() => void cargarDescubiertos()} /> : null}
               {!descubrirLoading && !descubrirError && descubiertos.length === 0 ? (
-                <PortalEmpty message="No hay comercios disponibles con esos criterios. Los comercios con una solicitud pendiente o una alianza activa no se muestran." />
+                <PortalEmpty
+                  title="No encontramos comercios"
+                  message="No hay comercios disponibles con esos criterios. Los comercios con una solicitud pendiente o una alianza activa no se muestran."
+                />
               ) : null}
               {descubiertos.length > 0 ? (
                 <div className="portal-alliance-grid">
@@ -330,12 +401,20 @@ export default function AlliancesPage() {
               {loading && alianzas.length === 0 ? <PortalLoading /> : null}
               {loading && alianzas.length > 0 ? <p className="portal-muted" role="status">Actualizando alianzas...</p> : null}
               {!loading && !error && listado.length === 0 ? (
-                <PortalEmpty message={
-                  tab === 'recibidas' ? 'No tienes solicitudes recibidas pendientes.'
-                    : tab === 'enviadas' ? 'No tienes solicitudes enviadas pendientes.'
-                      : tab === 'activas' ? 'Aún no tienes alianzas activas.'
-                        : 'No hay alianzas rechazadas o finalizadas.'
-                } />
+                <PortalEmpty
+                  title={
+                    tab === 'recibidas' ? 'No tienes solicitudes pendientes'
+                      : tab === 'enviadas' ? 'No hay propuestas en espera'
+                        : tab === 'activas' ? 'Aún no tienes alianzas activas'
+                          : 'Tu historial está vacío'
+                  }
+                  message={
+                    tab === 'recibidas' ? 'Cuando otro negocio te proponga una alianza, aparecerá aquí.'
+                      : tab === 'enviadas' ? 'Las propuestas que envíes y aún no respondidas aparecerán aquí.'
+                        : tab === 'activas' ? 'Busca un comercio y envíale una propuesta para empezar.'
+                          : 'Las alianzas rechazadas o finalizadas se conservan aquí.'
+                  }
+                />
               ) : null}
               {listado.length > 0 ? (
                 <div className="portal-alliance-grid">
@@ -343,7 +422,7 @@ export default function AlliancesPage() {
                     <AlianzaCard
                       key={alianza.id}
                       alianza={alianza}
-                      onOpen={() => setDetailId(alianza.id)}
+                      onOpen={() => abrirDetalle(alianza.id)}
                     />
                   ))}
                 </div>
@@ -363,12 +442,14 @@ export default function AlliancesPage() {
       ) : null}
 
       {detailId ? (
-        <AllianceDetail
-          businessId={id}
-          allianceId={detailId}
-          onClose={() => setDetailId(null)}
-          onChanged={alCambiar}
-        />
+        <Suspense fallback={<PortalLoading label="Abriendo alianza..." />}>
+          <AllianceDetail
+            businessId={id}
+            allianceId={detailId}
+            onClose={cerrarDetalle}
+            onChanged={alCambiar}
+          />
+        </Suspense>
       ) : null}
     </section>
   );

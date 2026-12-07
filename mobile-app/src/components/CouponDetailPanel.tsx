@@ -62,14 +62,14 @@ export function CouponDetailPanel({ wide, onClose, children, footer, title = 'De
 }
 
 const useStyles = createThemedStyles(colors => StyleSheet.create({
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#00182D88' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.backdrop },
   centered: { alignItems: 'center', justifyContent: 'center', paddingBottom: 16 },
   panel: { backgroundColor: colors.panel, overflow: 'hidden' },
   dialog: { width: '100%', maxWidth: 560, maxHeight: '90%', flexShrink: 1, borderRadius: 24 },
   sheet: { position: 'absolute', bottom: 0, right: 0, width: '100%', maxHeight: '88%',
     borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-    paddingLeft: 16, paddingRight: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.line },
+    paddingLeft: 16, paddingRight: 8, paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
   title: { flex: 1, color: colors.navy, fontSize: 19, fontWeight: '800' },
   close: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.subtle,
     alignItems: 'center', justifyContent: 'center' },

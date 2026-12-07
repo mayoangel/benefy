@@ -16,7 +16,15 @@ export async function installVisualFixture(page, options={}) {
  const redemptions=people.map((p,i)=>({id:i+1,cupon:i+1,usuario_correo:p.correo,titulo_beneficio:rewards[i%2].titulo,sucursal:11,sucursal_nombre:'Centro',negocio:1,origen:'puntos',metodo:'qr',fecha:'2026-11-17T16:00:00Z',anulado:i===2}));
  const invitations=[{token:'fixture-invite',correo:'lucia@example.invalid',rol_comercio:'empleado',sucursal:{id:11,nombre:'Centro'},negocio:{id:1,nombre:business.nombre},estado:'pendiente',creada_por_correo:profile.correo,motivo:'Turno de tarde',fecha_creacion:'2026-11-15T12:00:00Z',fecha_expiracion:'2026-11-22T12:00:00Z',fecha_respuesta:null}];
  const partner={id:2,nombre:'Panader\u00eda Norte',descripcion:'Pan artesanal y caf\u00e9 de especialidad.',direccion:'Av. Brasil 48, Tijuana',logo_url:null,categoria:1,categoria_nombre:'Panader\u00eda'};
- const alliances=[{id:301,negocio1:partner,negocio2:{id:1,nombre:business.nombre,descripcion:detail.descripcion,direccion:detail.direccion,logo_url:null,categoria:1,categoria_nombre:'Cafeter\u00eda'},condicion_participacion:'Descuento cruzado para clientes de ambos negocios.',status:'pendiente',vigente:false,fecha_inicio:'2026-12-01T00:00:00Z',fecha_fin:'2027-01-31T00:00:00Z',fecha_solicitud:'2026-11-20T12:00:00Z',fecha_respuesta:null,direccion:'recibida',numero_beneficios:0,eventos:[],recompensas:[],creado_por_correo:'norte@example.invalid',respondido_por_correo:null,puede_responder:true,puede_finalizar:false,puede_agregar_beneficio:false}];
+ const allianceRewards=[
+  {id:401,titulo:'Caf\u00e9 gratis',descripcion:'Un caf\u00e9 de la casa para clientes de la panader\u00eda.',tipo:'gratis',descuento:null,costo_desbloqueo:0,terminos_condiciones:'Una vez por cliente.',status:true,negocio:1,fecha_expiracion:null,vigencia_dias:30,cantidad_disponible:40,modalidad_alianza:'visita',negocio_fuente:2,frecuencia_obtencion:'unica',maximo_por_cliente:null,ambito_canje:'todas',sucursales_autorizadas:[],campana_inicio:null,campana_fin:null,aprobacion_fuente:'no_requerida',aprobado_por:null,fecha_aprobacion:null},
+  {id:402,titulo:'Pan dulce gratis',descripcion:'Un pan dulce para clientes del caf\u00e9.',tipo:'gratis',descuento:null,costo_desbloqueo:80,terminos_condiciones:'Sujeto a disponibilidad.',status:true,negocio:2,fecha_expiracion:null,vigencia_dias:15,cantidad_disponible:25,modalidad_alianza:'puntos',negocio_fuente:1,frecuencia_obtencion:'semanal',maximo_por_cliente:2,ambito_canje:'seleccionadas',sucursales_autorizadas:[11],campana_inicio:null,campana_fin:null,aprobacion_fuente:'pendiente',aprobado_por:null,fecha_aprobacion:null},
+ ];
+ const baseAlliance={negocio1:partner,negocio2:{id:1,nombre:business.nombre,descripcion:detail.descripcion,direccion:detail.direccion,logo_url:null,categoria:1,categoria_nombre:'Cafeter\u00eda'},condicion_participacion:'Descuento cruzado para clientes de ambos negocios.',fecha_inicio:'2026-12-01T00:00:00Z',fecha_fin:'2027-01-31T00:00:00Z',fecha_solicitud:'2026-11-20T12:00:00Z',eventos:[{id:1,accion:'solicitud',actor_correo:'ana@nomada.example.invalid',detalle:'Propuesta enviada a Panader\u00eda Norte.',fecha:'2026-11-20T12:00:00Z'},{id:2,accion:'aceptacion',actor_correo:'norte@example.invalid',detalle:'Alianza aceptada.',fecha:'2026-11-21T12:00:00Z'}],recompensas:allianceRewards,numero_beneficios:2};
+ const alliances=[
+  {...baseAlliance,id:301,status:'pendiente',vigente:false,fecha_respuesta:null,direccion:'recibida',creado_por_correo:'norte@example.invalid',respondido_por_correo:null,puede_responder:true,puede_finalizar:false,puede_agregar_beneficio:false},
+  {...baseAlliance,id:302,status:'activa',vigente:true,fecha_respuesta:'2026-11-21T12:00:00Z',direccion:'recibida',creado_por_correo:'norte@example.invalid',respondido_por_correo:'ana@nomada.example.invalid',puede_responder:false,puede_finalizar:true,puede_agregar_beneficio:true},
+ ];
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url());const path=url.pathname;
   if(url.hostname!=='127.0.0.1'){await route.abort();return;}
@@ -27,7 +35,9 @@ export async function installVisualFixture(page, options={}) {
   if(path.endsWith('/perfil/'))data=profile;
   else if(path.endsWith('/contexto/'))data=context;
   else if(path.endsWith('/plan/'))data=plan;
-  else if(path.endsWith('/metricas/'))data={desde:'2026-10-18',hasta:'2026-11-17',alcance:url.searchParams.has('sucursal')?'sucursal':'negocio',sucursales:[11,12],visitas_validas:1248,clientes_unicos:386,puntos_otorgados:12480,puntos_consumidos:8320,cupones_emitidos:74,cupones_canjeados:58,tarjetas_completadas:32,top_recompensas:[{titulo:'Caf\u00e9 de la casa',total:42},{titulo:'Pan dulce a elegir',total:23},{titulo:'20% en tu siguiente visita',total:9}]};
+  else if(path.endsWith('/metricas/'))data={desde:'2026-10-18',hasta:'2026-11-17',alcance:url.searchParams.has('sucursal')?'sucursal':'negocio',sucursales:[11,12],visitas_validas:1248,visitas_por_dia:[],clientes_unicos:386,clientes_recurrentes:212,puntos_otorgados:12480,puntos_consumidos:8320,cupones_emitidos:74,cupones_canjeados:58,tarjetas_completadas:32,top_recompensas:[{titulo:'Caf\u00e9 de la casa',total:42},{titulo:'Pan dulce a elegir',total:23},{titulo:'20% en tu siguiente visita',total:9}],periodo_anterior:{desde:'2026-09-18',hasta:'2026-10-17',visitas_validas:1080,clientes_unicos:340,clientes_recurrentes:180,puntos_otorgados:10000,puntos_consumidos:7000,cupones_emitidos:60,cupones_canjeados:44,tarjetas_completadas:25}};
+  else if(path.endsWith('/actividad/'))data={count:0,results:[]};
+  else if(path.endsWith('/primeros-pasos/'))data=options.onboarding??{completadas:5,total:5,disponibles:5,porcentaje:100,tareas:[{clave:'informacion',completada:true,disponible:true},{clave:'sucursal',completada:true,disponible:true},{clave:'programa',completada:true,disponible:true},{clave:'recompensa',completada:true,disponible:true},{clave:'visita',completada:true,disponible:true}]};
   else if(path.endsWith('/clientes/'))data={count:45,page:Number(url.searchParams.get('page')||1),page_size:20,results:options.empty?[]:people.filter(p=>(p.nombre+' '+p.correo).toLowerCase().includes((url.searchParams.get('buscar')||'').toLowerCase()))};
   else if(path.endsWith('/visitas/'))data={count:45,next:null,previous:null,results:options.empty?[]:visits};
   else if(path.endsWith('/canjes/'))data={count:45,next:null,previous:null,results:options.empty?[]:redemptions};
@@ -48,6 +58,7 @@ export async function installVisualFixture(page, options={}) {
   else if(path.includes('/invitaciones/')&&path.endsWith('/revocar/')){data=invitations.find(i=>path.includes('/'+i.token+'/'));data.estado='revocada';}
   else if(path.endsWith('/negocios/listar/'))data=[business];
   else if(path.endsWith('/usuarios/listar/'))data=[profile];
+  else if(path.endsWith('/categorias-negocio/publicas/'))data=[{id:1,nombre:'Cafeter\u00eda'},{id:2,nombre:'Panader\u00eda'}];
   else if(path.endsWith('/categorias-negocio/listar/'))data=[{id:1,nombre:'Cafeter\u00eda'}];
   else if(method!=='GET')data={id:900,...payload};
   else throw Error('Unmapped fixture: '+path);

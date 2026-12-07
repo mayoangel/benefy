@@ -1,55 +1,65 @@
-import { safeReturnPath } from '../lib/navigation';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import {
-  faCircleCheck,
-  faCircleExclamation,
-  faEnvelope,
-  faEye,
-  faEyeSlash,
-  faLock,
-} from '@fortawesome/free-solid-svg-icons';
-import logo from '../assets/logo_reduced.png';
+import { faEnvelope, faLock } from '@fortawesome/free-solid-svg-icons';
+
 import AuthLayout from '../components/AuthLayout.tsx';
+import { AuthPanel } from '../components/auth/AuthPanel.tsx';
+import { AuthField, AuthPasswordField } from '../components/auth/AuthFields.tsx';
+import { AuthAlert, AuthStatus } from '../components/auth/AuthFeedback.tsx';
 import { useAuth } from '../auth/AuthProvider.tsx';
+import { safeReturnPath } from '../lib/navigation.ts';
 import { portalDestination } from '../lib/portal.ts';
+import { authErrorMessage } from '../lib/authErrors.ts';
+import { validateEmail } from '../lib/authValidation.ts';
 import { startGoogleSignIn } from '../lib/googleAuth';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 
-type AlertState = {
-  kind: 'error';
-  text: string;
+type FieldErrors = {
+  email?: string;
+  password?: string;
 };
 
 export default function LoginPage() {
-  const { signIn, session, loading, onboardingError } = useAuth();
+  const {
+    signIn,
+    session,
+    context,
+    loading,
+    needsProfile,
+    onboardingError,
+    refreshSession,
+  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [alert, setAlert] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [alert, setAlert] = useState<AlertState | null>(null);
+  const [checkingConfirmation, setCheckingConfirmation] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const submitLock = useRef(false);
+
   const params = new URLSearchParams(location.search);
   const confirmationReturn = params.get('confirmado') === '1';
   const confirmationError = params.has('error') || params.has('error_code')
     || new URLSearchParams(location.hash.slice(1)).has('error');
-  const registrationConfirmed = location.state?.registrationConfirmed === true;
   const next = safeReturnPath(params.get('next'));
   const loginPath = next ? `/login?next=${encodeURIComponent(next)}` : '/login';
   const googleReturn = params.get('google') === '1';
   const googleError = googleReturn && (confirmationError || (!loading && !session));
 
   async function handleGoogle() {
-    if (busy || googleBusy) return;
+    if (busy || googleBusy || submitLock.current) return;
     setAlert(null);
     setGoogleBusy(true);
     try {
       await startGoogleSignIn(loginPath);
     } catch {
-      setAlert({ kind: 'error', text: 'No se pudo iniciar sesión con Google. Intenta de nuevo.' });
+      setAlert('No se pudo iniciar sesión con Google. Intenta de nuevo.');
       setGoogleBusy(false);
     }
   }
@@ -60,27 +70,62 @@ export default function LoginPage() {
       navigate('/completar-registro', { replace: true });
       return;
     }
-    navigate(next ?? '/portal', { replace: true });
-  }, [busy, confirmationReturn, loading, navigate, next, onboardingError, session]);
+    if (googleReturn && needsProfile) {
+      navigate(`/completar-perfil${next ? `?next=${encodeURIComponent(next)}` : ''}`, { replace: true });
+      return;
+    }
+    navigate(next ?? portalDestination(context), { replace: true });
+  }, [busy, confirmationReturn, context, googleReturn, loading, navigate, needsProfile, next, onboardingError, session]);
+
+  useEffect(() => {
+    if (!confirmationReturn || confirmationError || loading) return;
+    if (session?.user.email_confirmed_at) return;
+    let active = true;
+    setCheckingConfirmation(true);
+    void refreshSession().finally(() => {
+      if (active) setCheckingConfirmation(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [confirmationReturn, confirmationError, loading, refreshSession, session]);
+
+  function continuarAlPortal() {
+    if (onboardingError) {
+      navigate('/completar-registro', { replace: true });
+      return;
+    }
+    if (needsProfile) {
+      navigate(
+        `/completar-perfil${next ? `?next=${encodeURIComponent(next)}` : ''}`,
+        { replace: true },
+      );
+      return;
+    }
+    navigate(next ?? portalDestination(context), { replace: true });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || googleBusy) return;
+    if (submitLock.current || busy || googleBusy) return;
 
-    const emailVal = email.trim();
-    if (!emailVal || !password) {
-      setAlert({ kind: 'error', text: 'Por favor completa los campos requeridos.' });
-      return;
-    }
-    if (!emailVal.includes('@') || !emailVal.includes('.')) {
-      setAlert({ kind: 'error', text: 'Formato de correo electrónico inválido.' });
-      return;
-    }
-
+    const nextErrors: FieldErrors = {};
+    const emailError = validateEmail(email);
+    if (emailError) nextErrors.email = emailError;
+    if (!password) nextErrors.password = 'Ingresa tu contraseña.';
+    setErrors(nextErrors);
     setAlert(null);
+
+    if (Object.keys(nextErrors).length > 0) {
+      if (nextErrors.email) emailRef.current?.focus();
+      else passwordRef.current?.focus();
+      return;
+    }
+
+    submitLock.current = true;
     setBusy(true);
     try {
-      const result = await signIn(emailVal, password);
+      const result = await signIn(email.trim(), password);
       if (result.needsProfile) {
         navigate(
           `/completar-perfil${next ? `?next=${encodeURIComponent(next)}` : ''}`,
@@ -92,15 +137,12 @@ export default function LoginPage() {
         navigate('/completar-registro', { replace: true });
         return;
       }
-      navigate(next ?? portalDestination(result.context), {
-        replace: true,
-      });
+      navigate(next ?? portalDestination(result.context), { replace: true });
     } catch (err) {
-      setAlert({
-        kind: 'error',
-        text: err instanceof Error ? err.message : 'No se pudo iniciar sesión.',
-      });
+      setAlert(authErrorMessage(err, 'login'));
+      passwordRef.current?.focus();
     } finally {
+      submitLock.current = false;
       setBusy(false);
     }
   }
@@ -108,135 +150,156 @@ export default function LoginPage() {
   if (googleReturn && !googleError && (loading || session)) {
     return (
       <AuthLayout>
-        <div className="auth-card">
-          <div className="auth-card-head" role="status">
-            <img className="auth-card-logo" src={logo} alt="" width="500" height="331" />
-            <h1>Verificando tu sesión…</h1>
-          </div>
-        </div>
+        <AuthPanel title="Verificando tu sesión…">
+          <div role="status">Estamos preparando tu acceso a Benefy.</div>
+        </AuthPanel>
       </AuthLayout>
     );
   }
 
-  if (confirmationReturn && !confirmationError && (loading || session?.user.email_confirmed_at)) {
-    return <AuthLayout>
-      <div className="auth-card">
-        <div className="auth-card-head" role="status">
-          <h1>{loading ? 'Verificando correo…' : 'Correo confirmado'}</h1>
-          {!loading && <p>Ya puedes volver a la pestaña donde empezaste tu registro.</p>}
-        </div>
-        {!loading && <p className="auth-signup"><Link to={loginPath} replace>Continuar en esta pestaña</Link></p>}
-      </div>
-    </AuthLayout>;
+  if (confirmationReturn && !confirmationError) {
+    if (loading || checkingConfirmation) {
+      return (
+        <AuthLayout>
+          <AuthPanel
+            title="Verificando tu correo"
+            description="Estamos comprobando la confirmación de tu cuenta."
+          >
+            <AuthStatus tone="info" title="Un momento…">
+              <p>No cierres esta pestaña.</p>
+            </AuthStatus>
+          </AuthPanel>
+        </AuthLayout>
+      );
+    }
+
+    if (session?.user.email_confirmed_at) {
+      return (
+        <AuthLayout>
+          <AuthPanel
+            title="Correo confirmado"
+            description="Tu cuenta ya está lista para entrar al portal."
+            footer={(
+              <Link className="auth-link" to={loginPath}>
+                Volver a iniciar sesión
+              </Link>
+            )}
+          >
+            <AuthStatus tone="success" title="Confirmación completada">
+              <p>Ya puedes administrar tu negocio, tu equipo y tu programa de lealtad.</p>
+              <div className="auth-status-actions">
+                <button className="auth-submit" type="button" onClick={continuarAlPortal}>
+                  Continuar al portal
+                </button>
+              </div>
+            </AuthStatus>
+          </AuthPanel>
+        </AuthLayout>
+      );
+    }
+
+    return (
+      <AuthLayout>
+        <AuthPanel
+          title="No pudimos confirmar tu correo"
+          description="El enlace pudo vencer o ya fue utilizado en otro dispositivo."
+          footer={(
+            <Link className="auth-link" to="/registro">
+              Volver al registro
+            </Link>
+          )}
+        >
+          <AuthStatus tone="error" title="La confirmación no está disponible">
+            <p>Si ya confirmaste tu correo, inicia sesión. También puedes solicitar un código nuevo desde el registro.</p>
+            <div className="auth-status-actions">
+              <Link className="auth-secondary" to={loginPath}>
+                Ir a iniciar sesión
+              </Link>
+            </div>
+          </AuthStatus>
+        </AuthPanel>
+      </AuthLayout>
+    );
   }
 
   return (
     <AuthLayout>
-      <div className="auth-card">
-        <div className="auth-card-head">
-          <img className="auth-card-logo" src={logo} alt="" width="500" height="331" />
-          <h1>Iniciar sesión</h1>
-          <p>Accede al portal de negocios de Benefy</p>
-        </div>
-
-        {registrationConfirmed ? (
-          <div className="auth-note" role="status">
-            <FontAwesomeIcon icon={faCircleCheck} />
-            <p>
-              Correo confirmado. {session
-                ? 'Estamos preparando tu negocio...'
-                : 'Inicia sesión para terminar tu registro automáticamente.'}
-            </p>
-          </div>
+      <AuthPanel
+        title="Inicia sesión"
+        description="Administra tu programa, tu equipo y la actividad de tu negocio."
+        footer={(
+          <>
+            ¿Aún no tienes cuenta?{' '}
+            <Link to="/registro">Crea tu cuenta</Link>
+          </>
+        )}
+      >
+        {googleError ? (
+          <AuthAlert tone="error">No se pudo completar el acceso con Google. Intenta de nuevo.</AuthAlert>
+        ) : confirmationError ? (
+          <AuthAlert tone="error">
+            El enlace de confirmación ya no es válido o venció. Inicia sesión o vuelve a registrarte.
+          </AuthAlert>
         ) : null}
 
-        {confirmationReturn && (
-          <div className="auth-alert auth-alert--error" role="alert">
-            <FontAwesomeIcon icon={faCircleExclamation} />
-            <p>No se pudo comprobar el enlace. Si ya confirmaste tu correo, inicia sesión aquí.</p>
-          </div>
-        )}
+        {alert ? <AuthAlert tone="error">{alert}</AuthAlert> : null}
 
-        {alert ? (
-          <div className="auth-alert auth-alert--error" role="alert">
-            <FontAwesomeIcon icon={faCircleExclamation} />
-            <p>{alert.text}</p>
-          </div>
-        ) : null}
-
-        {googleError && (
-          <div className="auth-alert auth-alert--error" role="alert">
-            <p>No se pudo completar el acceso con Google. Intenta de nuevo.</p>
-          </div>
-        )}
         <form className="auth-form" id="form-credentials" onSubmit={handleSubmit} noValidate>
-          <div className="auth-field">
-            <label htmlFor="login-user">Correo comercial</label>
-            <div className="auth-control">
-              <span className="auth-control-icon" aria-hidden="true">
-                <FontAwesomeIcon icon={faEnvelope} />
-              </span>
-              <input
-                id="login-user"
-                type="email"
-                autoComplete="username"
-                placeholder="nombre@empresa.com"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                disabled={busy}
-              />
-            </div>
-          </div>
+          <AuthField
+            id="login-user"
+            name="email"
+            ref={emailRef}
+            label="Correo electrónico"
+            type="email"
+            autoComplete="username"
+            placeholder="nombre@empresa.com"
+            spellCheck={false}
+            autoCapitalize="none"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (errors.email) setErrors((current) => ({ ...current, email: undefined }));
+            }}
+            error={errors.email}
+            leadingIcon={<FontAwesomeIcon icon={faEnvelope} />}
+            disabled={busy}
+          />
 
-          <div className="auth-field">
-            <div className="auth-label-row">
-              <label htmlFor="login-pass">Contraseña</label>
-              <Link className="auth-text-link" to="/recuperar">
+          <AuthPasswordField
+            id="login-pass"
+            name="password"
+            ref={passwordRef}
+            label="Contraseña"
+            labelAction={(
+              <Link className="auth-link" to={`/recuperar${next ? `?next=${encodeURIComponent(next)}` : ''}`}>
                 ¿Olvidaste tu contraseña?
               </Link>
-            </div>
-            <div className="auth-control">
-              <span className="auth-control-icon" aria-hidden="true">
-                <FontAwesomeIcon icon={faLock} />
-              </span>
-              <input
-                id="login-pass"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                placeholder="••••••••••••"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                disabled={busy}
-              />
-              <button
-                className="auth-eye"
-                id="btn-toggle-eye"
-                type="button"
-                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                onClick={() => setShowPassword((value) => !value)}
-              >
-                <FontAwesomeIcon icon={showPassword ? faEyeSlash : faEye} />
-              </button>
-            </div>
-          </div>
+            )}
+            autoComplete="current-password"
+            placeholder="Tu contraseña"
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              if (errors.password) setErrors((current) => ({ ...current, password: undefined }));
+            }}
+            error={errors.password}
+            leadingIcon={<FontAwesomeIcon icon={faLock} />}
+            disabled={busy}
+          />
 
           <button
             className="auth-submit"
             id="btn-primary-login"
             type="submit"
             disabled={busy || googleBusy}
+            aria-busy={busy || undefined}
           >
             {busy ? <span className="auth-spinner" aria-hidden="true" /> : null}
-            <span>{busy ? 'Verificando credenciales...' : 'Iniciar sesión'}</span>
+            <span>{busy ? 'Iniciando sesión…' : 'Iniciar sesión'}</span>
           </button>
         </form>
         <GoogleSignInButton busy={googleBusy} disabled={busy} onPress={handleGoogle} />
-
-        <p className="auth-signup">
-          ¿Aún no tienes cuenta?{' '}
-          <Link to="/registro">Registra tu negocio</Link>
-        </p>
-      </div>
+      </AuthPanel>
     </AuthLayout>
   );
 }

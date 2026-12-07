@@ -98,7 +98,7 @@ for (const role of ['empleado', 'supervisor']) {
 test('Inicio muestra actividad y solicitudes pendientes con enlace a Recibidas', async ({ page }) => {
   await installVisualFixture(page);
   await page.goto('/portal/negocio/1');
-  await expect(page.getByText('Actividad reciente')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Actividad reciente' })).toBeVisible();
   await expect(page.getByText(/una solicitud de alianza pendiente/i)).toBeVisible();
   await page.getByRole('link', { name: 'Revisar solicitudes' }).click();
   await expect(page).toHaveURL(/alianzas\?tab=recibidas/);
